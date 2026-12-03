@@ -38,10 +38,11 @@ const profileHTML = `
 <div class="form-actions"><button class="btn primary">Save summary</button></div></form></details>
 </section>
 
+<record-filters mode="profile" for="profile-entries"></record-filters>
 <section id="experience" class="cv-sec" aria-labelledby="experience-title">
 <h2 id="experience-title">{{icon "jobs"}}Experience</h2>
 {{if eq .Saved "experience"}}{{template "saved" .}}{{end}}
-{{if .Experience}}<ol class="entries">{{range $e := .Experience}}<li class="entry{{if not .OnResume}} off{{end}}">
+{{if .Experience}}<ol class="entries" data-record-list="profile-entries">{{range $e := .Experience}}<li data-record data-name="{{.Title}}" data-date="{{.Start}}" data-facet="{{if .OnResume}}Included{{else}}Excluded{{end}}" data-scope="Experience" data-find="{{.Title}} {{.Org}} {{.Place}} {{.Bullets}}" class="entry{{if not .OnResume}} off{{end}}">
 <div class="entry-head"><h3>{{.Title}}</h3>{{with dateRange .Start .End}}<p class="entry-dates">{{.}}{{with tenure $e.Start $e.End}}<span class="tenure">{{.}}</span>{{end}}</p>{{end}}</div>
 {{if or .Org .Place}}<p class="entry-org">{{.Org}}{{if and .Org .Place}}, {{end}}{{.Place}}</p>{{end}}
 {{if not .OnResume}}<p class="off-note">Kept here only. Left out of the résumé text.</p>{{end}}
@@ -54,7 +55,7 @@ const profileHTML = `
 <section id="skill" class="cv-sec" aria-labelledby="skill-title">
 <h2 id="skill-title">{{icon "skills"}}Skills</h2>
 {{if eq .Saved "skill"}}{{template "saved" .}}{{end}}
-{{if .Skills}}<ul class="entries skillset">{{range .Skills}}<li class="entry skillrow{{if not .OnResume}} off{{end}}">
+{{if .Skills}}<ul class="entries skillset" data-record-list="profile-entries">{{range .Skills}}<li data-record data-name="{{.Title}}" data-date="{{.Start}}" data-facet="{{if .OnResume}}Included{{else}}Excluded{{end}}" data-scope="Skills" data-find="{{.Title}} {{.Org}} {{.Place}} {{.Bullets}}" class="entry skillrow{{if not .OnResume}} off{{end}}">
 <h3>{{.Title}}</h3>
 <div><ul class="chips skills">{{range splitItems .Bullets}}<li>{{.}}</li>{{end}}</ul>
 {{if not .OnResume}}<p class="off-note">Left out of the résumé text.</p>{{end}}
@@ -66,7 +67,7 @@ const profileHTML = `
 <section id="project" class="cv-sec" aria-labelledby="project-title">
 <h2 id="project-title">{{icon "code"}}Projects</h2>
 {{if eq .Saved "project"}}{{template "saved" .}}{{end}}
-{{if .Projects}}<ol class="entries">{{range $e := .Projects}}<li class="entry{{if not .OnResume}} off{{end}}">
+{{if .Projects}}<ol class="entries" data-record-list="profile-entries">{{range $e := .Projects}}<li data-record data-name="{{.Title}}" data-date="{{.Start}}" data-facet="{{if .OnResume}}Included{{else}}Excluded{{end}}" data-scope="Projects" data-find="{{.Title}} {{.Org}} {{.Place}} {{.Bullets}}" class="entry{{if not .OnResume}} off{{end}}">
 <h3>{{with safeURL .URL}}<a href="{{.}}" target="_blank" rel="noopener noreferrer">{{$e.Title}}{{icon "external"}}<span class="sr"> (opens in a new tab)</span></a>{{else}}{{.Title}}{{end}}</h3>
 {{if not .OnResume}}<p class="off-note">Kept here only. Left out of the résumé text.</p>{{end}}
 {{with splitLines .Bullets}}<ul class="bullets">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
@@ -78,7 +79,7 @@ const profileHTML = `
 <section id="education" class="cv-sec" aria-labelledby="education-title">
 <h2 id="education-title">{{icon "cap"}}Education and training</h2>
 {{if eq .Saved "education"}}{{template "saved" .}}{{end}}
-{{if .Education}}<ol class="entries">{{range .Education}}<li class="entry{{if not .OnResume}} off{{end}}">
+{{if .Education}}<ol class="entries" data-record-list="profile-entries">{{range .Education}}<li data-record data-name="{{.Title}}" data-date="{{.Start}}" data-facet="{{if .OnResume}}Included{{else}}Excluded{{end}}" data-scope="Education" data-find="{{.Title}} {{.Org}} {{.Place}} {{.Bullets}}" class="entry{{if not .OnResume}} off{{end}}">
 <div class="entry-head"><h3>{{.Title}}</h3>{{with dateRange .Start .End}}<p class="entry-dates">{{.}}</p>{{end}}</div>
 {{if .Org}}<p class="entry-org">{{.Org}}</p>{{end}}
 {{if not .OnResume}}<p class="off-note">Kept here only. Left out of the résumé text.</p>{{end}}

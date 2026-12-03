@@ -39,7 +39,10 @@ Choose **Review and track** on a job (or click its title) to open its applicatio
 
 **Applications** groups tracked jobs as Follow up now (the follow-up date has arrived), In progress, Not applied yet, and Closed.
 
-Paste your actual résumé on the **Résumé** page; each job's **Résumé match** then compares the job's recorded required skills against it. This is a case-insensitive whole-term check (so "Java" does not count as found inside "JavaScript", and "C" does not match "C#"), not a prediction of any ATS decision; synonyms and compound requirements such as "Go or Java" may be missed. Edit and save named tailored resume versions and cover letters under the job. Use only accurate claims. Documents remain in the SQLite database and may be copied into an external application by you.
+Jobs, Next up, Applications, readiness and Metrics share source, role category and match filters. Applications can sort every matching job together. Record lists on the profile, résumé and workflow screens have their own search, filters and ordering.
+
+Paste a base résumé on **Résumé**, then open a job’s **Résumé optimizer**. It compares required and preferred wording with the base, a selected saved version, or a draft you paste for review. Each result shows the supporting line and distinguishes exact wording, equivalents, partial coverage and gaps with evidence in the profile. The same report is available from MCP. [Research, sources and matching rules](ATS-RESEARCH.md)
+
 
 The app creates additive `applications`, `interviews`, `communications`, `application_documents`, and `tracker_settings` tables at startup. Saving application status also updates the job status and dates displayed on the job review page. The app is for localhost use: it answers only requests addressed to localhost, 127.0.0.1 or ::1 (so another website cannot read your data through DNS rebinding), and accepts writes only from the same local browser origin.
 

@@ -53,9 +53,9 @@ func parseResume(text string) []resumeLine {
 		switch {
 		case s == "":
 			out = append(out, resumeLine{Kind: "blank"})
-		case isHeading(s):
+		case standardHeadings[strings.ToUpper(strings.TrimSuffix(s, ":"))] || (head > 0 && isHeading(s) && !wellKnownAcronyms[s]):
 			seenHeading = true
-			out = append(out, resumeLine{"heading", s})
+			out = append(out, resumeLine{"heading", strings.ToUpper(strings.TrimSuffix(s, ":"))})
 		case !seenHeading && head == 0:
 			head++
 			out = append(out, resumeLine{"name", s})

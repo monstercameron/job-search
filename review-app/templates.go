@@ -124,6 +124,9 @@ func relDay(s string) string {
 }
 
 var pageFuncs = template.FuncMap{
+	"nextSortLabels": func() map[string]string {
+		return map[string]string{"posted": "Newest listing", "found": "Recently added", "deadline": "Earliest deadline", "company": "Company, A to Z", "title": "Role title, A to Z"}
+	},
 	"workflowStates":  func() []string { return []string{"Ready", "Needs answer", "Needs browser action"} },
 	"officialWebsite": officialWebsite,
 	"researchURL": func(company, destination string) string {
@@ -194,12 +197,12 @@ var pageFuncs = template.FuncMap{
 	},
 }
 
-var pages = template.Must(template.New("pages").Funcs(pageFuncs).Parse(layoutHTML + jobsHTML + trackerHTML + profileHTML + nextupHTML + metricsHTML + dataHTML + workflowHTML))
+var pages = template.Must(template.New("pages").Funcs(pageFuncs).Parse(layoutHTML + jobsHTML + trackerHTML + profileHTML + nextupHTML + metricsHTML + dataHTML + workflowHTML + leadFilterHTML))
 
 const layoutHTML = `
 {{define "top"}}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{.Title}} · Job search</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/static/style.css"><script type="module" src="/static/htmlex/main.js"></script></head>
+<title>{{.Title}} · Job search</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/static/style.css"><script type="module" src="/static/htmlex/main.js"></script><script type="module" src="/static/record-filters.js"></script></head>
 <body>{{iconSprite}}<a class="skip" href="#main">Skip to content</a>
 <header class="topbar"><div class="topbar-in">
 <a class="wordmark" href="/"><span class="mark" aria-hidden="true">{{icon "search"}}</span>Job search</a>
@@ -243,12 +246,14 @@ const layoutHTML = `
 const jobsHTML = `
 {{define "jobsview"}}<form action="/" method="get" get="/" class="finder" role="search">
 <div class="finder-search"><label for="q">Search</label><input id="q" type="search" name="q" value="{{.Q}}" placeholder="Title, company or skill"></div>
-<details class="refine" {{if .RefineCount}}open{{end}}><summary>Filters and sort{{if .RefineCount}} <span class="count">{{.RefineCount}} on</span>{{end}}</summary>
+<details class="refine" {{if or .RefineCount .Reverse (ne .Sort "score")}}open{{end}}><summary>Filters and sort{{if .RefineCount}} <span class="count">{{.RefineCount}} on</span>{{end}}</summary>
 <div class="finder-filters">
+{{template "leadfacets" .Facets}}
 <label>Status<select name="status"><option value="">Any status</option>{{range .Statuses}}<option value="{{.}}" {{if eq . $.Status}}selected{{end}}>{{.}}</option>{{end}}</select></label>
 <label>Priority<select name="priority"><option value="">Any priority</option>{{range .Priorities}}<option value="{{.}}" {{if eq . $.Priority}}selected{{end}}>{{.}}</option>{{end}}</select></label>
 <label>Company market<select name="industry"><option value="">Any market</option>{{range .Industries}}<option value="{{.}}" {{if eq . $.Industry}}selected{{end}}>{{.}}</option>{{end}}</select></label>
 <label>Sort by<select name="sort">{{range .SortOptions}}<option value="{{.Value}}" {{if eq .Value $.Sort}}selected{{end}}>{{.Menu}}</option>{{end}}</select></label>
+<label>Order<select name="order"><option value="">Default order</option><option value="reverse" {{if .Reverse}}selected{{end}}>Reverse order</option></select></label>
 </div>
 </details>
 <div class="finder-chips">{{template "choices" (group "Workplace" "workplace" .Workplaces)}}{{template "choices" (group "Job type" "type" .JobTypes)}}</div>

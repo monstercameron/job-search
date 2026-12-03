@@ -1,6 +1,17 @@
 package main
 
 const trackerHTML = `
+{{define "resumeEvidence"}}{{if .Requirements}}<p><strong>Required {{.RequiredFound}} of {{.RequiredTotal}}</strong> · Preferred {{.PreferredFound}} of {{.PreferredTotal}}</p>
+<ul class="ats-evidence">{{range .Requirements}}<li><strong>{{.Requirement}}</strong> <span class="meta">{{.Priority}} · {{.Label}}</span>
+{{range .Lines}}<div><small>Résumé</small> <q>{{.Line}}</q></div>{{end}}
+{{if .Unmatched}}<div><small>Still to verify</small> {{range $i,$t:=.Unmatched}}{{if $i}}, {{end}}{{$t}}{{end}}</div>{{end}}
+{{range .ProfileLines}}<div><small>Profile</small> <q>{{.Line}}</q></div>{{end}}</li>{{end}}</ul>
+<p class="meta">Counts use the posting’s recorded requirements. An equivalent name can substantiate a skill even when an exact keyword search would miss it. Check quoted lines for context before editing.</p>
+{{else}}<p class="meta">This posting has no structured required or preferred skills to compare.</p>{{end}}{{end}}
+
+{{define "previewForm"}}<form method="post" action="/resume-preview" class="editor"><input type="hidden" name="job_id" value="{{.Job.ID}}"><label>Draft résumé text<textarea name="content" rows="12">{{.Resume}}</textarea></label><div class="form-actions"><button class="btn primary">Review draft</button></div></form>{{end}}
+{{define "resumePreview"}}{{template "top" .Nav}}<p><a href="/track?id={{.Job.ID}}#documents">Back to {{.Job.Title}} at {{.Job.Company}}</a></p><section class="panel"><h1>Draft résumé review</h1>{{template "resumeEvidence" .Evidence}}</section><section class="panel"><h2>Revise the draft</h2>{{template "previewForm" .}}</section>{{template "bottom"}}{{end}}
+
 {{define "saved"}}{{if .SavedText}}<p class="saved" id="saved" tabindex="-1" role="status"{{if .Fragment}} autofocus{{end}}>{{.SavedText}}</p>{{end}}{{end}}
 
 {{define "dashboard"}}{{template "top" .Nav}}
@@ -8,16 +19,19 @@ const trackerHTML = `
 {{if .Total}}<form class="finder app-finder" method="get" action="/tracker" get="/tracker" trigger="input" debounce="250" role="search">
 <div class="finder-search"><label for="app-q">Search</label><input id="app-q" type="search" name="q" value="{{.Filter.Q}}" placeholder="Company, title, contact, notes" autocomplete="off"></div>
 <div class="finder-filters">
+{{template "leadfacets" .Filter.Facets}}
 <label>Stage<select name="stage"><option value="">Any stage</option>{{range .Statuses}}<option value="{{.}}"{{if eq . $.Filter.Stage}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>Follow-up date<select name="follow"><option value="">Any date</option><option value="due" {{if eq .Filter.Follow "due"}}selected{{end}}>Due now</option><option value="week" {{if eq .Filter.Follow "week"}}selected{{end}}>Next 7 days</option><option value="none" {{if eq .Filter.Follow "none"}}selected{{end}}>No date set</option></select></label>
+<label>Display<select name="layout"><option value="">Attention groups</option><option value="list" {{if eq .Filter.Layout "list"}}selected{{end}}>One sorted list</option></select></label>
 <label>Sort by<select name="sort">{{range .Sorts}}<option value="{{.Key}}"{{if eq .Key $.Filter.Sort}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
 </div>
-<div class="finder-actions"><button type="submit" class="btn primary">{{icon "search"}}Show applications</button></div>
+<div class="finder-actions"><button type="submit" class="btn primary">{{icon "search"}}Show applications</button><a href="/tracker">Reset view</a></div>
 <fieldset class="choices finder-chips"><legend>Show</legend><div class="choice-row">{{range .Shows}}<label class="choice"><input type="radio" name="show" value="{{.Key}}"{{if .On}} checked{{end}}><span>{{.Label}} <span class="count" id="apps-count-{{showID .Key}}">{{.Count}}</span></span></label>{{end}}</div></fieldset>
 </form>{{end}}
 <div id="apps-view">{{template "appsview" .}}</div>
 {{template "bottom"}}{{end}}
 
-{{define "appsview"}}{{if and .Total .Filter.Narrowed}}<p class="results-line" role="status">Showing {{.Shown}} of {{.Total}} {{plural .Total "application" "applications"}}. <a href="/tracker" get="/tracker">Clear search and filters</a></p>{{end}}
+{{define "appsview"}}{{if and .Total .Filter.Narrowed}}<p class="results-line" role="status">Showing {{.Shown}} of {{.Total}} {{plural .Total "application" "applications"}}. <a href="/tracker">Clear search and filters</a></p>{{end}}
 {{if .Groups}}{{range $gi, $g := .Groups}}<section class="appgroup tone-{{groupTone .Title}}" aria-labelledby="g-{{$gi}}"><div class="appgroup-head"><h2 id="g-{{$gi}}">{{groupIcon .Title}}{{.Title}} <span class="count">{{len .Jobs}}</span></h2><p class="meta">{{.Note}}</p></div>
 <ol class="applist">{{range .Jobs}}<li class="appitem">
 <div class="app-main"><h3 style="view-transition-name:job-{{.ID}}"><a href="/track?id={{.ID}}&back={{$.Self}}">{{.Title}}</a></h3><p class="job-company">{{.Company}}</p></div>
@@ -36,6 +50,7 @@ const trackerHTML = `
 {{define "resume"}}{{template "top" .Nav}}
 {{if .Back}}<p class="crumb"><a href="{{.Back}}">{{.BackLabel}}</a></p>{{end}}
 <div id="resume-view">{{template "resumeview" .}}</div>
+<section class="panel"><h2>Tailored résumé versions</h2><record-filters mode="versions" for="versions"></record-filters><div data-record-list="versions">{{range .Versions}}<article class="wf-row" data-record data-facet="{{.company}}" data-company="{{.company}}" data-name="{{.title}}" data-date="{{.updated_at}}"><h3><a href="/track?id={{.job_id}}&amp;doc={{.id}}&amp;back=/resume#documents">{{.title}}</a></h3><p>{{.company}} · {{.role}} · {{fmtDate .updated_at}}</p></article>{{else}}<p>No tailored résumé versions saved yet.</p>{{end}}</div></section>
 {{template "bottom"}}{{end}}
 
 {{define "resumeview"}}<div class="page-head has-tile"><span class="tile" aria-hidden="true">{{icon "resume"}}</span><h1>Base résumé</h1><p class="lede">Paste the text of your current résumé. Each job's résumé match compares against it, and new tailored versions start from it. It stays in the local database.</p></div>
@@ -86,7 +101,7 @@ const trackerHTML = `
 <section class="panel" id="activity" aria-labelledby="activity-title"><h2 id="activity-title">{{icon "activity"}}Activity</h2>
 {{if or (eq .Saved "message") (eq .Saved "interview")}}{{template "saved" .}}{{end}}
 <p class="meta">Messages, interviews and status changes in date order. Logging a message here does not send it.</p>
-{{if .Timeline}}<ol class="timeline">{{range .Timeline}}<li class="{{if .Upcoming}}upcoming{{end}}"><span class="node" aria-hidden="true">{{if eq .Kind "message"}}{{icon "mail"}}{{else if eq .Kind "interview"}}{{icon "calendar"}}{{else}}{{icon "flag"}}{{end}}</span>
+{{if .Timeline}}<record-filters mode="activity" for="timeline"></record-filters><ol class="timeline" data-record-list="timeline">{{range .Timeline}}<li data-record data-date="{{.When}}" data-name="{{.Title}}" data-facet="{{if eq .Kind "message"}}Message{{else if eq .Kind "interview"}}Interview{{else}}Application event{{end}}" data-find="{{.Title}} {{.Detail}} {{.Display}}" class="{{if .Upcoming}}upcoming{{end}}"><span class="node" aria-hidden="true">{{if eq .Kind "message"}}{{icon "mail"}}{{else if eq .Kind "interview"}}{{icon "calendar"}}{{else}}{{icon "flag"}}{{end}}</span>
 <p class="when">{{.Display}}{{if .Upcoming}} <span class="tag">Upcoming</span>{{end}}{{if .Gap}} <span class="gap">{{.Gap}}</span>{{end}}</p>
 <p class="what">{{.Title}}</p>{{if .Detail}}<p class="detail">{{.Detail}}</p>{{end}}
 {{if eq .Kind "message"}}<details class="edit"><summary>Edit this message<span class="sr"> from {{.Display}}</span></summary>{{template "messageForm" (dict $ .Rec)}}</details>{{end}}
@@ -99,18 +114,14 @@ const trackerHTML = `
 
 <section class="panel" id="documents" aria-labelledby="docs-title"><h2 id="docs-title">{{icon "resume"}}Résumé and cover letter</h2>
 {{if eq .Saved "document"}}{{template "saved" .}}{{end}}
-<h3>Résumé match</h3>
-{{if not .HasBase}}<p class="meta">No base résumé saved yet. <a href="/resume?back={{.Self}}">Add your base résumé</a> to see which of this job's required skills it covers.</p>
-{{else if .MatchNote}}<p class="meta">{{.MatchNote}}</p>
-{{else}}<p class="meta">Required skills from this posting, checked as whole words against {{.ResumeTitle}}. Synonyms are missed, so treat gaps as prompts, not verdicts.</p>
-<div class="match"><div><h4>In your résumé <span class="count">{{len .Matched}}</span></h4><ul class="chips ok">{{range .Matched}}<li>{{.}}</li>{{else}}<li class="none">None</li>{{end}}</ul></div>
-<div><h4>Not found <span class="count">{{len .Missing}}</span></h4><ul class="chips miss">{{range .Missing}}<li>{{.}}</li>{{else}}<li class="none">None</li>{{end}}</ul></div></div>{{end}}
-{{if .HasBase}}<p class="meta"><a href="/resume?back={{.Self}}">Edit base résumé</a></p>{{end}}
-
+<h3>Résumé optimizer</h3>
+{{if .Resume}}<p class="meta">Comparing {{.ResumeTitle}} with this posting.</p>{{template "resumeEvidence" .Evidence}}
+{{else}}<p class="meta">No base résumé saved yet. <a href="/resume?back={{.Self}}">Add your base résumé</a> or paste a draft below.</p>{{end}}
+<details class="adder"><summary>Review an unsaved draft</summary>{{template "previewForm" .}}</details>
 <h3>Versions for this job</h3>
-{{if or .Resumes .Letters}}<ul class="doclist">{{range .Resumes}}<li><details class="edit"><summary><span class="dockind">Résumé</span> {{.B}} <span class="meta">updated {{fmtDate .D}}</span></summary>
+{{if or .Resumes .Letters}}<record-filters mode="docs" for="docs"></record-filters><ul class="doclist" data-record-list="docs">{{range .Resumes}}<li data-record data-facet="Résumé" data-date="{{.D}}" data-name="{{.B}}" data-find="{{.B}} {{.C}}"><details class="edit"><summary><span class="dockind">Résumé</span> {{.B}} <span class="meta">updated {{fmtDate .D}}</span></summary>
 <p class="linkrow-inline"><a href="{{$.Self}}&doc={{.ID}}&back={{$.Back}}#documents">Check the match against this version</a> · <a class="dl" href="/resume-file?id={{.ID}}&format=pdf" target="_blank" rel="noopener">{{icon "download"}}PDF for upload<span class="sr"> (opens in a new tab)</span></a> · <a class="dl" href="/resume-file?id={{.ID}}&format=docx" download>{{icon "download"}}Word file</a></p>{{template "docForm" (dict $ .)}}</details></li>{{end}}
-{{range .Letters}}<li><details class="edit"><summary><span class="dockind">Cover letter</span> {{.B}} <span class="meta">updated {{fmtDate .D}}</span></summary>{{template "docForm" (dict $ .)}}</details></li>{{end}}</ul>
+{{range .Letters}}<li data-record data-facet="Cover letter" data-date="{{.D}}" data-name="{{.B}}" data-find="{{.B}} {{.C}}"><details class="edit"><summary><span class="dockind">Cover letter</span> {{.B}} <span class="meta">updated {{fmtDate .D}}</span></summary>{{template "docForm" (dict $ .)}}</details></li>{{end}}</ul>
 {{else}}<p class="empty-inline">No tailored versions yet.</p>{{end}}
 <div class="adders">
 <details class="adder"><summary>{{icon "plus"}}New tailored résumé</summary>

@@ -43,6 +43,12 @@ func TestMain(m *testing.M) {
 	if err = migrateWorkflow(testDB); err != nil {
 		panic(err)
 	}
+	if err = migrateProfile(testDB); err != nil {
+		panic(err)
+	}
+	if err = migrateInsights(testDB); err != nil {
+		panic(err)
+	}
 	registerTracker(testDB)
 	registerNextUp(testDB)
 	code := m.Run()

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -489,11 +490,16 @@ func openTo(ps []placeRec, st string) bool {
 	return false
 }
 
-func computeInsights(db *sql.DB) (Insights, error) {
+func computeInsights(db *sql.DB) (Insights, error) { return insightsForJobs(db, nil) }
+func insightsForJobs(db *sql.DB, selected map[int64]bool) (Insights, error) {
 	in := Insights{Requirements: map[string][]ReqCount{}}
 	jobs, companies, places, reqs, err := loadInsightData(db)
 	if err != nil {
 		return in, err
+	}
+	if selected != nil {
+		jobs = slices.DeleteFunc(jobs, func(j insightJob) bool { return !selected[j.ID] })
+		reqs = slices.DeleteFunc(reqs, func(r reqRec) bool { return !selected[r.JobID] })
 	}
 	in.Leads = len(jobs)
 	in.Home = homeState(db)

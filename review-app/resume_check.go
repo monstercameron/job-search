@@ -6,40 +6,30 @@ import (
 	"strings"
 )
 
-// atsRules is what the agent is told before writing a tailored résumé. They
-// follow current applicant-tracking-system practice (Workday, Greenhouse,
-// Lever, Ashby, iCIMS parse text in reading order and match the posting's
-// own wording) plus the user's accuracy rules, which outrank everything here.
-// Sources: Jobscan, "The Ultimate ATS Guide" (dates, acronyms, headings,
-// margins, fonts, PDF) and Lever, "Understanding Resume Parsing" (regional
-// locations are matched to the nearest structured city).
+// The sourced product behavior behind these editorial rules is documented in ATS-RESEARCH.md.
 var atsRules = []string{
-	"Truth first: use only facts in the profile (experience, skills, projects, accuracy notes). Never invent employers, titles, dates, figures, degrees or skills. A keyword you cannot back with a real line in the profile stays out.",
-	"Mirror the posting's exact wording where it is true: if the job says \"TypeScript\" and \"LLM APIs\", use those words, not only synonyms. Put the most important required skills in the summary, the skills section and at least one bullet each.",
-	"Spell out each acronym once next to its short form, for example \"large language model (LLM)\" and \"continuous integration (CI)\": some parsers, Lever and Taleo among them, index only the form that is written.",
-	"Use standard section headings only: SUMMARY, WORK EXPERIENCE, SKILLS, PROJECTS, and EDUCATION only when the Profile puts education on the résumé. ATS parsers look for these words; creative headings get misfiled.",
-	"One column, reverse-chronological. No tables, text boxes, columns, icons, photos, graphics, skill bars, or contact details in a header or footer.",
-	"Each role line: \"Title, Company (Team) | Mon YYYY – Mon YYYY\" with the same date format everywhere. Use \"Present\" for the current role. Never a year alone: parsers compute years of experience from these dates.",
-	"Bullets start with a strong past- or present-tense verb, say what you built or changed and with what technology, and stay under about two lines (230 characters). No first person (\"I\", \"my\").",
-	"Lead each role with the bullets most relevant to this posting; cut or shorten the rest. 3 to 6 bullets for recent roles, 1 to 3 for older ones.",
-	"Summary: 2 to 4 lines naming the target role, years of experience and the posting's top requirements you actually meet.",
-	"Length: one page if it fits, never more than two (roughly 450 to 800 words).",
-	"Plain characters only: letters, digits, standard punctuation, en dashes. No emoji or decorative bullets; the renderer adds bullets.",
-	"Contact line: location as a real city and state (not a county or metro area, which Lever maps to the nearest city and can misplace), email, phone, website, GitHub, LinkedIn. Never X or Twitter.",
-	"No keyword stuffing, hidden or white text, or pasted job description. Recruiters read the result, and many systems flag it.",
-	"Export is a text-based PDF and DOCX from this text; upload the PDF unless the form asks for Word.",
+	"Use only candidate facts supported by the profile and permitted by its accuracy notes. Keep entries excluded from the résumé off it. Do not infer qualifications from target roles or the job description.",
+	"Review required qualifications first, then preferred ones. Where accurate, use the posting's terminology and show the relevant work in a specific experience or project bullet.",
+	"Some recruiter searches match the typed wording. If a familiar abbreviation differs from the posting, consider giving both the full term and abbreviation once when accurate and readable.",
+	"Keep the exported résumé selectable and in a single reading order. Use ordinary headings, consistent date ranges, and contact information in the document body.",
+	"Use specific months and years when known. Preserve the precision in the profile. Never guess a month, a duration, an outcome or a number.",
+	"Use concise action-led bullets, prioritize relevant recent work, and keep the résumé within the tracker's two-page editorial target.",
+	"Include education only when the profile permits it. Include the candidate's chosen professional contact links and never add X or Twitter.",
+	"Keep relevant examples in context. Repeating terms to raise a count adds no support to the local review.",
+	"Export a text-based PDF or DOCX and use a file type the employer accepts. Check any autofilled fields against the source.",
 }
 
 var (
-	degreeRe  = regexp.MustCompile(`(?i)\bbachelor|\bmaster'?s\s+(degree|of|in)\b|\bassociate'?s?\s+degree|\b(b\.s\.|b\.a\.|m\.s\.|a\.s\.|a\.a\.|ph\.d)|\bmba\b|\bdegree\s+in\b|\bgraduated\b`)
-	twitterRe = regexp.MustCompile(`(?i)\b(x\.com|twitter)\b`)
-	figureRe  = regexp.MustCompile(`\$\s?\d[\d,.]*\s?[kKmMbB]?|\d[\d,.]*\s?%|\b\d{1,3}(,\d{3})+\b|\b\d+\.\d+[xX]\b|\b\d+[xX]\b`)
-	emailRe   = regexp.MustCompile(`[^\s@|]+@[^\s@|]+\.[a-zA-Z]{2,}`)
-	phoneRe   = regexp.MustCompile(`\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}`)
-	pronounRe = regexp.MustCompile(`(?i)(^|\s)(i|my|me|i'm|i've)\s`)
-	regionRe  = regexp.MustCompile(`(?i)\b(county|metro(politan)?|area|region)\b`)
-	acronymRe = regexp.MustCompile(`\b[A-Z][A-Z0-9]{1,5}\b`)
-	yearOnly  = regexp.MustCompile(`^(19|20)\d{2}$`)
+	degreeRe      = regexp.MustCompile(`(?i)\bbachelor|\bmaster'?s\s+(degree|of|in)\b|\bassociate'?s?\s+degree|\b(b\.s\.|b\.a\.|m\.s\.|a\.s\.|a\.a\.|ph\.d)|\bmba\b|\bdegree\s+in\b|\bgraduated\b`)
+	twitterRe     = regexp.MustCompile(`(?i)\b(x\.com|twitter)\b`)
+	figureRe      = regexp.MustCompile(`\$\s?\d[\d,.]*\s?[kKmMbB]?|\d[\d,.]*\s?%|\b\d{1,3}(,\d{3})+\b|\b\d+\.\d+[xX]\b|\b\d+[xX]\b`)
+	emailRe       = regexp.MustCompile(`[^\s@|]+@[^\s@|]+\.[a-zA-Z]{2,}`)
+	phoneRe       = regexp.MustCompile(`\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}`)
+	pronounRe     = regexp.MustCompile(`(?i)(^|\s)(i|my|me|i'm|i've)\s`)
+	regionRe      = regexp.MustCompile(`(?i)\b(county|metro(politan)?|area|region)\b`)
+	acronymRe     = regexp.MustCompile(`\b[A-Z][A-Z0-9]{1,5}\b`)
+	spacedColumns = regexp.MustCompile(`\S {3,}\S`)
+	yearOnly      = regexp.MustCompile(`^(19|20)\d{2}$`)
 )
 
 // wellKnownAcronyms are searched in their short form, so they need no long form.
@@ -89,21 +79,22 @@ var standardHeadings = map[string]bool{
 	"SUMMARY": true, "PROFESSIONAL SUMMARY": true, "EXPERIENCE": true, "WORK EXPERIENCE": true,
 	"PROFESSIONAL EXPERIENCE": true, "SKILLS": true, "TECHNICAL SKILLS": true, "PROJECTS": true,
 	"SELECTED PROJECTS": true, "CERTIFICATIONS": true, "AWARDS": true, "VOLUNTEER EXPERIENCE": true,
-	"TEACHING": true, "PUBLICATIONS": true,
+	"EDUCATION": true, "EDUCATION AND TRAINING": true, "TEACHING": true, "PUBLICATIONS": true,
 }
 
 // ResumeCheck is the result of checking a tailored résumé.
 type ResumeCheck struct {
-	OK                 bool     `json:"ok"`
-	Errors             []string `json:"errors"`
-	Warnings           []string `json:"warnings"`
-	Words              int      `json:"words"`
-	MatchedSkills      []string `json:"matched_job_skills"`
-	MissingInProfile   []string `json:"missing_but_in_profile"`
-	MissingNotProfile  []string `json:"missing_and_not_in_profile"`
-	PreferredMatched   []string `json:"matched_preferred_skills"`
-	PreferredInProfile []string `json:"preferred_missing_but_in_profile"`
-	Pages              int      `json:"pdf_pages"`
+	Evidence           resumeEvidence `json:"evidence"`
+	OK                 bool           `json:"ok"`
+	Errors             []string       `json:"errors"`
+	Warnings           []string       `json:"warnings"`
+	Words              int            `json:"words"`
+	MatchedSkills      []string       `json:"matched_job_skills"`
+	MissingInProfile   []string       `json:"missing_but_in_profile"`
+	MissingNotProfile  []string       `json:"missing_and_not_in_profile"`
+	PreferredMatched   []string       `json:"matched_preferred_skills"`
+	PreferredInProfile []string       `json:"preferred_missing_but_in_profile"`
+	Pages              int            `json:"pdf_pages"`
 }
 
 // profileCorpus is every fact the profile holds, on or off the résumé, lower-cased.
@@ -138,7 +129,7 @@ func checkResume(text string, p ProfilePage, required, preferred string) ResumeC
 	errf := func(f string, a ...any) { c.Errors = append(c.Errors, fmt.Sprintf(f, a...)) }
 	warnf := func(f string, a ...any) { c.Warnings = append(c.Warnings, fmt.Sprintf(f, a...)) }
 	lines := parseResume(text)
-	lower := strings.ToLower(text)
+	c.Evidence = analyzeResume(text, required, preferred, p)
 	corpus := profileCorpus(p)
 	c.Words = len(strings.Fields(text))
 
@@ -161,7 +152,7 @@ func checkResume(text string, p ProfilePage, required, preferred string) ResumeC
 		case "contact":
 			header += l.Text + "\n"
 			if loc := strings.TrimSpace(strings.Split(l.Text, "|")[0]); regionRe.MatchString(loc) {
-				warnf("The contact line gives a region (%q). Use a real city and state, such as \"Austin, TX\": Lever matches regions to the nearest city it knows and can misplace you.", loc)
+				warnf("The contact line gives a region (%q). Check the location autofilled on the application and use your city and state if appropriate.", loc)
 			}
 		case "heading":
 			section = l.Text
@@ -181,7 +172,7 @@ func checkResume(text string, p ProfilePage, required, preferred string) ResumeC
 		case "role":
 			for _, d := range roleDates(l.Text) {
 				if yearOnly.MatchString(strings.TrimSpace(d)) {
-					warnf("The role line %q gives a year without a month. Use \"Mon YYYY\" on every role; parsers compute years of experience from these dates. Add the month to the Profile if you know it.", clip(l.Text, 80))
+					warnf("The role line %q gives a year without a month. Use a consistent date range. Add the month only if your profile supports it.", clip(l.Text, 80))
 					break
 				}
 			}
@@ -205,7 +196,7 @@ func checkResume(text string, p ProfilePage, required, preferred string) ResumeC
 		}
 	}
 	if len(short) > 0 {
-		warnf("Spell out once, next to the short form: %s. For example \"large language model (LLM)\"; some parsers index only the form that is written.", strings.Join(short, ", "))
+		warnf("Spell out once, next to the short form: %s. For example \"large language model (LLM)\"; this makes both wordings available for keyword searches.", strings.Join(short, ", "))
 	}
 	if m := degreeRe.FindString(text); m != "" && !educationOnResume(p) {
 		errf("Remove %q: your Profile has no education on the résumé, so never claim or imply a degree.", m)
@@ -219,14 +210,14 @@ func checkResume(text string, p ProfilePage, required, preferred string) ResumeC
 			break
 		}
 	}
-	if strings.Contains(text, "\t") || regexp.MustCompile(`\S {3,}\S`).MatchString(text) {
-		warnf("Tabs or runs of spaces look like a table or columns. Use one column; parsers read across columns and scramble them.")
+	if strings.Contains(text, "\t") || spacedColumns.MatchString(text) {
+		warnf("Tabs or runs of spaces look like a table or columns. Review the exported document in reading order. Complicated layouts can interfere with parsing.")
 	}
 	if !headings["EXPERIENCE"] && !headings["WORK EXPERIENCE"] && !headings["PROFESSIONAL EXPERIENCE"] {
 		errf("Add an EXPERIENCE section heading on its own line.")
 	}
 	if !headings["SKILLS"] && !headings["TECHNICAL SKILLS"] {
-		warnf("Add a SKILLS section; ATS keyword matching leans on it.")
+		warnf("Add a SKILLS section to help readers locate your technologies.")
 	}
 	if !emailRe.MatchString(header) {
 		errf("Put your email on the contact line under your name (not only in a footer).")
@@ -263,21 +254,22 @@ func checkResume(text string, p ProfilePage, required, preferred string) ResumeC
 			warnf("The figure %q is not in your profile. Use only figures you can back up and are allowed to share.", f)
 		}
 	}
-	for _, s := range splitSkills(required) {
-		switch {
-		case anyAlternative(lower, s):
-			c.MatchedSkills = append(c.MatchedSkills, s)
-		case anyAlternative(corpus, s):
-			c.MissingInProfile = append(c.MissingInProfile, s)
-		default:
-			c.MissingNotProfile = append(c.MissingNotProfile, s)
+	for _, r := range c.Evidence.Requirements {
+		if r.Priority == "Preferred" {
+			if r.Found() {
+				c.PreferredMatched = append(c.PreferredMatched, r.Requirement)
+			} else if r.Status == "profile" {
+				c.PreferredInProfile = append(c.PreferredInProfile, r.Requirement)
+			}
+			continue
 		}
-	}
-	for _, s := range splitSkills(preferred) {
-		if anyAlternative(lower, s) {
-			c.PreferredMatched = append(c.PreferredMatched, s)
-		} else if anyAlternative(corpus, s) {
-			c.PreferredInProfile = append(c.PreferredInProfile, s)
+		switch {
+		case r.Found():
+			c.MatchedSkills = append(c.MatchedSkills, r.Requirement)
+		case r.Status == "profile":
+			c.MissingInProfile = append(c.MissingInProfile, r.Requirement)
+		default:
+			c.MissingNotProfile = append(c.MissingNotProfile, r.Requirement)
 		}
 	}
 	if len(c.MissingInProfile) > 0 {
@@ -285,25 +277,6 @@ func checkResume(text string, p ProfilePage, required, preferred string) ResumeC
 	}
 	c.OK = len(c.Errors) == 0
 	return c
-}
-
-var alternativeSplit = regexp.MustCompile(`(?i)\s+(and/or|or|and)\s+|/|\(|\)`)
-
-// anyAlternative matches a posting phrase such as "TypeScript and/or Python"
-// or "AWS or equivalent cloud" when the whole phrase or any one alternative
-// appears as a whole term in text (already lower-cased).
-func anyAlternative(text, phrase string) bool {
-	p := strings.ToLower(strings.TrimSpace(phrase))
-	if containsTerm(text, p) {
-		return true
-	}
-	for _, alt := range alternativeSplit.Split(p, -1) {
-		alt = strings.TrimSpace(alt)
-		if len(alt) >= 2 && alt != "equivalent" && containsTerm(text, alt) {
-			return true
-		}
-	}
-	return false
 }
 
 func roleInProfile(line string, p ProfilePage) bool {

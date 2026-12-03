@@ -13,7 +13,9 @@ import (
 // address holds the view, so Back from an application returns to it.
 
 type AppFilter struct {
+	Facets               leadFilter
 	Q, Show, Stage, Sort string
+	Follow, Layout       string
 }
 
 var appShows = []NextStage{{Key: "", Label: "All"}, {Key: "due", Label: "Follow up now"}, {Key: "active", Label: "In progress"}, {Key: "later", Label: "Not applied yet"}, {Key: "closed", Label: "Closed"}}
@@ -26,13 +28,20 @@ var appSorts = []AppSort{
 	{"applied", "Applied, newest first"},
 	{"score", "Best match"},
 	{"stage", "Furthest stage"},
-	{"company", "Company, A to Z"},
+	{"company", "Company, A to Z"}, {"title", "Role title, A to Z"}, {"oldest", "Applied, oldest first"},
 }
 
 func parseAppFilter(q url.Values) AppFilter {
-	f := AppFilter{Q: strings.TrimSpace(q.Get("q"))}
+	f := AppFilter{Facets: readLeadFilter(q), Q: strings.TrimSpace(q.Get("q"))}
 	if len(f.Q) > 200 {
 		f.Q = f.Q[:200]
+	}
+	switch s := q.Get("follow"); s {
+	case "none", "due", "week":
+		f.Follow = s
+	}
+	if q.Get("layout") == "list" {
+		f.Layout = "list"
 	}
 	for _, s := range appShows {
 		if s.Key == q.Get("show") {
@@ -54,8 +63,8 @@ func parseAppFilter(q url.Values) AppFilter {
 
 // URL is the page address for the filter; defaults are left out.
 func (f AppFilter) URL() string {
-	v := url.Values{}
-	for k, s := range map[string]string{"q": f.Q, "show": f.Show, "stage": f.Stage, "sort": f.Sort} {
+	v := f.Facets.values()
+	for k, s := range map[string]string{"q": f.Q, "show": f.Show, "stage": f.Stage, "sort": f.Sort, "follow": f.Follow, "layout": f.Layout} {
 		if s != "" {
 			v.Set(k, s)
 		}
@@ -67,8 +76,22 @@ func (f AppFilter) URL() string {
 }
 
 // Narrowed says whether anything hides applications (sorting hides none).
-func (f AppFilter) Narrowed() bool { return f.Q != "" || f.Show != "" || f.Stage != "" }
+func (f AppFilter) Narrowed() bool {
+	return f.Follow != "" || f.Facets.active() || f.Q != "" || f.Show != "" || f.Stage != ""
+}
 
+func (f AppFilter) matchesFollowup(j TrackerJob, today, weekEnd string) bool {
+	switch f.Follow {
+	case "none":
+		return j.Followup == ""
+	case "due":
+		return statusStage[j.Status] != "closed" && j.Followup != "" && j.Followup <= today
+	case "week":
+		return statusStage[j.Status] != "closed" && j.Followup > today && j.Followup <= weekEnd
+	default:
+		return true
+	}
+}
 func (f AppFilter) matches(j TrackerJob) bool {
 	if f.Stage != "" && j.Status != f.Stage {
 		return false
@@ -123,6 +146,14 @@ func sortApps(jobs []TrackerJob, key string) {
 		case "score":
 			if score(a) != score(b) {
 				return score(a) > score(b)
+			}
+		case "title":
+			if c := strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)); c != 0 {
+				return c < 0
+			}
+		case "oldest":
+			if a.Applied != b.Applied {
+				return a.Applied != "" && (b.Applied == "" || a.Applied < b.Applied)
 			}
 		case "stage":
 			if stageRank[a.Status] != stageRank[b.Status] {

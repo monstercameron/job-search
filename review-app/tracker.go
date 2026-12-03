@@ -152,32 +152,32 @@ func resumeTips(resume string) []string {
 	if strings.TrimSpace(resume) == "" {
 		return []string{"Paste your résumé to run these checks."}
 	}
-	lower := strings.ToLower(resume)
 	var tips []string
-	if !strings.Contains(resume, "@") {
-		tips = append(tips, "Check that your email contact is included.")
-	}
-	if !strings.Contains(lower, "experience") && !strings.Contains(lower, "employment") {
-		tips = append(tips, "Consider a clear Experience heading for work history.")
-	}
-	if !strings.Contains(lower, "skills") && !strings.Contains(lower, "technologies") {
-		tips = append(tips, "Consider a clear Skills heading for relevant technologies.")
-	}
-	if !strings.Contains(lower, "education") && !strings.Contains(lower, "training") {
-		tips = append(tips, "Consider an Education or Training section that accurately reflects your background.")
-	}
-	hasDigit := false
-	for _, c := range resume {
-		if c >= '0' && c <= '9' {
-			hasDigit = true
-			break
+	var header string
+	var experience, skills bool
+	for _, line := range parseResume(resume) {
+		switch line.Kind {
+		case "name", "headline", "contact":
+			header += line.Text + " "
+		case "heading":
+			experience = experience || strings.Contains(line.Text, "EXPERIENCE") || line.Text == "EMPLOYMENT HISTORY"
+			skills = skills || strings.Contains(line.Text, "SKILLS")
 		}
 	}
-	if !hasDigit {
-		tips = append(tips, "Include dates and measurable outcomes where accurate and useful.")
+	if !emailRe.MatchString(header) {
+		tips = append(tips, "Place a working email address in the document body near the top.")
+	}
+	if !experience {
+		tips = append(tips, "Give work history a recognizable heading such as Experience.")
+	}
+	if !skills {
+		tips = append(tips, "Consider a Skills heading if you list relevant skills separately.")
+	}
+	if strings.Contains(resume, "\t") || spacedColumns.MatchString(resume) {
+		tips = append(tips, "Check the reading order. Tabs or aligned spaces can indicate columns.")
 	}
 	if len(tips) == 0 {
-		tips = append(tips, "Basic headings and contact checks passed. Review your document's layout and relevance manually.")
+		tips = append(tips, "Contact and heading checks passed. Review the exported file and the fields autofilled by the application.")
 	}
 	return tips
 }
@@ -188,20 +188,8 @@ func compareSkills(skills, resume string) (string, string) {
 	if strings.TrimSpace(resume) == "" {
 		return "", "Add a base résumé to compare it with the job's recorded skills."
 	}
-	parts := strings.FieldsFunc(skills, func(r rune) bool { return r == ';' || r == '\n' || r == ',' })
-	var yes, no []string
-	lower := strings.ToLower(resume)
-	for _, part := range parts {
-		s := strings.TrimSpace(part)
-		if s == "" {
-			continue
-		}
-		if containsTerm(lower, strings.ToLower(s)) {
-			yes = append(yes, s)
-		} else {
-			no = append(no, s)
-		}
-	}
+	report := analyzeResume(resume, skills, "", ProfilePage{})
+	yes, no := report.legacyRequired()
 	return strings.Join(yes, ", "), strings.Join(no, ", ")
 }
 

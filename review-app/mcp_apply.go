@@ -82,7 +82,7 @@ func entryMaps(list []ProfileEntry) []map[string]any {
 func addApplyTools(s *mcp.Server, db *sql.DB) {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(s, &mcp.Tool{Name: "get_application_kit", Annotations: readOnly, Description: "Everything needed to apply to one saved job: the posting details, the candidate's contact details and standard answers, the full profile (including entries kept off the résumé), accuracy rules that must never be broken, ATS résumé rules, the résumé text layout, and tailored versions already saved. Call this first. It does not apply or send anything."}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpJobID) (*mcp.CallToolResult, map[string]any, error) {
-		job, err := jobFields(ctx, db, in.JobID)
+		job, err := jobForResume(ctx, db, in.JobID)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -178,7 +178,7 @@ func addApplyTools(s *mcp.Server, db *sql.DB) {
 	})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "save_tailored_resume", Description: "Check a tailored résumé against the accuracy rules (no degree, no X account, no invented figures or employers) and ATS rules, save it as this job's résumé version, and export a text-based PDF, DOCX and TXT for upload. Errors block the save: fix them and call again. Returns warnings, keyword coverage against the posting, and the file paths."}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpTailored) (*mcp.CallToolResult, map[string]any, error) {
-		job, err := jobFields(ctx, db, in.JobID)
+		job, err := jobForResume(ctx, db, in.JobID)
 		if err != nil {
 			return nil, nil, err
 		}

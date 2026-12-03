@@ -4,6 +4,7 @@ const metricsHTML = `
 {{define "metrics"}}{{template "top" .Nav}}
 <div class="page-head has-tile"><span class="tile" aria-hidden="true">{{icon "metrics"}}</span><h1>Metrics</h1><p class="lede">How the search is going, drawn from your own tracker. With only a handful of applications so far, read the counts as a log and not as a trend.</p></div>
 
+<form method="get" action="/metrics" class="finder"><div class="finder-filters">{{template "leadfacets" .Facets}}</div><div class="finder-actions"><button class="btn primary">Filter metrics</button>{{if or .Facets.Source .Facets.Category .Facets.MinScore}}<a href="/metrics">Clear filters</a>{{end}}</div></form>
 <nav class="mx-toc" aria-label="Sections of this page"><ul><li><a href="#pipeline">Pipeline and replies</a></li><li><a href="#ab">Résumé A/B</a></li><li><a href="#leads">Your leads</a></li><li><a href="#places">Places</a></li><li><a href="#asks">What jobs ask for</a></li></ul></nav>
 
 <dl class="mx-tiles">{{range .Tiles}}<div><dt>{{.Label}}</dt><dd><strong>{{.Value}}</strong><span class="meta">{{.Note}}</span></dd></div>{{end}}</dl>
@@ -51,7 +52,7 @@ const metricsHTML = `
 {{if .Empty}}<p class="mx-empty">{{icon "alert"}}<span>{{.Empty}}</span></p>{{else}}{{.SVG}}
 {{if .Legend}}<ul class="mx-legend">{{range .Legend}}<li><span class="sw c-{{.Class}}" aria-hidden="true"></span>{{.Label}}</li>{{end}}</ul>{{end}}
 {{if .Note}}<p class="meta mx-note">{{.Note}}</p>{{end}}
-{{if .Rows}}<details class="mx-table"><summary>Show as a table<span class="sr">: {{.Title}}</span></summary><table><caption class="sr">{{.Title}}</caption><thead><tr>{{range .Head}}<th scope="col">{{.}}</th>{{end}}</tr></thead><tbody>{{range .Rows}}<tr>{{range $i, $c := .}}{{if eq $i 0}}<th scope="row">{{$c}}</th>{{else}}<td>{{$c}}</td>{{end}}{{end}}</tr>{{end}}</tbody></table></details>{{end}}{{end}}
+{{if .Rows}}<details class="mx-table"><summary>Show as a table<span class="sr">: {{.Title}}</span></summary><record-filters mode="chart" for="chart-{{.ID}}"></record-filters><table><caption class="sr">{{.Title}}</caption><thead><tr>{{range .Head}}<th scope="col">{{.}}</th>{{end}}</tr></thead><tbody data-record-list="chart-{{.ID}}">{{range .Rows}}<tr data-record>{{range $i, $c := .}}{{if eq $i 0}}<th scope="row">{{$c}}</th>{{else}}<td>{{$c}}</td>{{end}}{{end}}</tr>{{end}}</tbody></table></details>{{end}}{{end}}
 {{with .Quiet}}<p class="meta mx-quiet">{{.}}</p>{{end}}
 </figure>{{end}}
 
@@ -79,8 +80,8 @@ const metricsHTML = `
 <details class="mx-label-box" id="label"{{if .LabelOpen}} open{{end}}><summary>Label your applications{{if .Labels}} ({{len .Labels}}){{end}}</summary>
 <p class="meta">Type the name of the résumé version each application went out with. Use the same spelling for the same version; capitals do not matter. Clear the field to remove a label.</p>
 {{if .Labels}}<datalist id="variants">{{range .Variants}}<option value="{{.}}">{{end}}</datalist>
-<ul class="mx-labels">{{range .Labels}}<li><div class="mx-lab-who"><strong>{{.Company}}</strong> <span class="meta">{{.Title}}</span> <span class="flag tone-{{statusTone .Status}}">{{.Status}}</span>{{if not .Applied}} <span class="meta">not applied yet, not counted</span>{{end}}</div>
-<form method="post" action="/metrics/variant" class="mx-lab-form"><input type="hidden" name="job_id" value="{{.JobID}}"><label><span class="sr">Résumé version for {{.Company}}, {{.Title}}</span><input type="text" name="variant" value="{{.Variant}}" list="variants" maxlength="40" placeholder="Version name"></label><button class="btn secondary">Save version<span class="sr"> for {{.Company}}</span></button></form></li>{{end}}</ul>
+<record-filters mode="variants" for="variants-list"></record-filters><ul class="mx-labels" data-record-list="variants-list">{{range .Labels}}<li data-record data-name="{{.Title}}" data-company="{{.Company}}" data-facet="{{.Status}}" data-find="{{.Title}} {{.Company}} {{.Variant}}"><div class="mx-lab-who"><strong>{{.Company}}</strong> <span class="meta">{{.Title}}</span> <span class="flag tone-{{statusTone .Status}}">{{.Status}}</span>{{if not .Applied}} <span class="meta">not applied yet, not counted</span>{{end}}</div>
+<form method="post" action="/metrics/variant" class="mx-lab-form">{{template "hiddenfacets" $.Facets}}<input type="hidden" name="job_id" value="{{.JobID}}"><label><span class="sr">Résumé version for {{.Company}}, {{.Title}}</span><input type="text" name="variant" value="{{.Variant}}" list="variants" maxlength="40" placeholder="Version name"></label><button class="btn secondary">Save version<span class="sr"> for {{.Company}}</span></button></form></li>{{end}}</ul>
 {{else}}<p class="empty-inline">No applications are tracked yet. Open a job and choose Review and track first.</p>{{end}}
 </details>
 {{end}}

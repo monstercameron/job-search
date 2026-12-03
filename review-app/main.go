@@ -7,7 +7,6 @@ import (
 	"html/template"
 	"log"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -79,6 +78,8 @@ type PageLink struct {
 }
 type SortOption struct{ Value, Menu, Label string }
 type Page struct {
+	Facets                                                      leadFilter
+	Reverse                                                     bool
 	Nav                                                         Nav
 	Jobs                                                        []Job
 	Count                                                       int
@@ -129,12 +130,13 @@ var sortColumns = map[string]string{
 	"found":    "date_found",
 	"posted":   "posting_date",
 	"checked":  "last_checked",
+	"deadline": "application_deadline", "source": "source", "category": "category",
 }
 
 // sortOptions is the order and wording of the "Sort by" menu. Each sort has a
 // natural direction (best match, highest pay and newest first), used when the
 // request names none.
-var sortOptions = []SortOption{{"score", "Best match", "best match"}, {"salary", "Highest pay", "highest pay"}, {"priority", "Priority", "priority"}, {"status", "Application stage", "application stage"}, {"posted", "Newest listing", "newest listing"}, {"found", "Recently added", "recently added"}, {"checked", "Recently checked", "recently checked"}, {"company", "Company, A to Z", "company, A to Z"}, {"title", "Title, A to Z", "title, A to Z"}, {"location", "Location, A to Z", "location, A to Z"}, {"industry", "Company market, A to Z", "company market, A to Z"}}
+var sortOptions = []SortOption{{"score", "Best match", "best match"}, {"salary", "Highest pay", "highest pay"}, {"priority", "Priority", "priority"}, {"status", "Application stage", "application stage"}, {"posted", "Newest listing", "newest listing"}, {"found", "Recently added", "recently added"}, {"checked", "Recently checked", "recently checked"}, {"deadline", "Earliest deadline", "earliest deadline"}, {"source", "Lead source", "lead source"}, {"category", "Role category", "role category"}, {"company", "Company, A to Z", "company, A to Z"}, {"title", "Title, A to Z", "title, A to Z"}, {"location", "Location, A to Z", "location, A to Z"}, {"industry", "Company market, A to Z", "company market, A to Z"}}
 var descendingByDefault = map[string]bool{"score": true, "salary": true, "posted": true, "found": true, "checked": true}
 
 // money renders a pay range plainly: "$115k–$159k a year", "$80–$100 an hour".
@@ -343,7 +345,7 @@ func distinctValues(db *sql.DB, q string) ([]string, error) {
 
 func query(db *sql.DB, r *http.Request) (Page, error) {
 	v := r.URL.Query()
-	p := Page{Q: strings.TrimSpace(v.Get("q")), Status: v.Get("status"), Priority: v.Get("priority"), Arrangement: v.Get("arrangement"), Industry: v.Get("industry"), Sort: v.Get("sort"), Direction: v.Get("direction"), SortOptions: sortOptions}
+	p := Page{Facets: readLeadFilter(v), Q: strings.TrimSpace(v.Get("q")), Status: v.Get("status"), Priority: v.Get("priority"), Arrangement: v.Get("arrangement"), Industry: v.Get("industry"), Sort: v.Get("sort"), Direction: v.Get("direction"), SortOptions: sortOptions}
 	if _, ok := sortColumns[p.Sort]; !ok {
 		p.Sort = "score"
 	}
@@ -353,6 +355,13 @@ func query(db *sql.DB, r *http.Request) (Page, error) {
 			p.Direction = "desc"
 		}
 	}
+	if v.Get("order") == "reverse" {
+		p.Direction = "desc"
+		if descendingByDefault[p.Sort] {
+			p.Direction = "asc"
+		}
+	}
+	p.Reverse = (p.Direction == "desc") != descendingByDefault[p.Sort]
 	for _, o := range sortOptions {
 		if o.Value == p.Sort {
 			p.SortLabel = o.Label
@@ -362,12 +371,12 @@ func query(db *sql.DB, r *http.Request) (Page, error) {
 		p.SortLabel += ", reversed"
 	}
 	p.Workplace, p.JobType = pickChoices(workplaceChoices, v["workplace"]), pickChoices(jobTypeChoices, v["type"])
-	for _, f := range []string{p.Q, p.Status, p.Priority, p.Arrangement, p.Industry, strings.Join(p.Workplace, ","), strings.Join(p.JobType, ",")} {
+	for _, f := range []string{p.Q, p.Status, p.Priority, p.Arrangement, p.Industry, p.Facets.Source, p.Facets.Category, p.Facets.MinScore, strings.Join(p.Workplace, ","), strings.Join(p.JobType, ",")} {
 		if f != "" {
 			p.FilterCount++
 		}
 	}
-	for _, f := range []string{p.Status, p.Priority, p.Arrangement, p.Industry} {
+	for _, f := range []string{p.Status, p.Priority, p.Arrangement, p.Industry, p.Facets.Source, p.Facets.Category, p.Facets.MinScore} {
 		if f != "" {
 			p.RefineCount++
 		}
@@ -384,8 +393,11 @@ func query(db *sql.DB, r *http.Request) (Page, error) {
 	if p.Industries, e = distinctValues(db, `SELECT DISTINCT COALESCE(NULLIF(trim(industry),''),'Unknown') AS market FROM jobs ORDER BY market COLLATE NOCASE`); e != nil {
 		return p, e
 	}
-	where := []string{"1=1"}
-	args := []any{}
+	if e = p.Facets.choices(db); e != nil {
+		return p, e
+	}
+	clause, args := p.Facets.predicate()
+	where := []string{clause}
 	if p.Q != "" {
 		where = append(where, "(company LIKE ? OR title LIKE ? OR coalesce(notes,'') LIKE ? OR coalesce(skills_required,'') LIKE ? OR coalesce(fit_notes,'') LIKE ? OR coalesce(location,'') LIKE ?)")
 		for i := 0; i < 6; i++ {
@@ -427,7 +439,7 @@ func query(db *sql.DB, r *http.Request) (Page, error) {
 		p.End = min(p.PageNumber*pageSize, p.Count)
 	}
 	pageURL := func(n int) string {
-		values := url.Values{}
+		values := p.Facets.values()
 		for key, value := range map[string]string{"q": p.Q, "status": p.Status, "priority": p.Priority, "arrangement": p.Arrangement, "industry": p.Industry} {
 			if value != "" {
 				values.Set(key, value)

@@ -12,6 +12,8 @@ import (
 )
 
 type workflowPage struct {
+	Next                                 nextFilter
+	Messages                             []map[string]any
 	Nav                                  Nav
 	View, Filter, Notice, Today          string
 	JobID                                int64
@@ -27,7 +29,29 @@ func loadWorkflow(ctx context.Context, db *sql.DB, p *workflowPage) error {
 	switch p.View {
 	case "queue":
 		p.Queue, err = readiness(ctx, db)
-		if p.Filter != "" && err == nil {
+		if err != nil {
+			return err
+		}
+		if err = p.Next.Facets.choices(db); err != nil {
+			return err
+		}
+		if p.Next.Restricted() || p.Next.Sort != "" {
+			ids, e := p.Next.ids(db, "")
+			if e != nil {
+				return e
+			}
+			byID := map[int64]readinessRow{}
+			for _, row := range p.Queue {
+				byID[row.ID] = row
+			}
+			p.Queue = nil
+			for _, id := range ids {
+				if row, ok := byID[id]; ok {
+					p.Queue = append(p.Queue, row)
+				}
+			}
+		}
+		if p.Filter != "" {
 			all := p.Queue
 			p.Queue = nil
 			for _, j := range all {
@@ -42,6 +66,7 @@ func loadWorkflow(ctx context.Context, db *sql.DB, p *workflowPage) error {
 	case "outcomes":
 		p.Outcomes, err = workflowOutcomes(ctx, db)
 	case "mail":
+		p.Messages, err = workflowRows(ctx, db, `SELECT j.id,j.company,j.title,m.received,m.kind,m.follow_up FROM employer_messages m JOIN jobs j ON j.id=m.job_id ORDER BY m.received DESC,j.company,j.title,m.message_key`)
 	case "job":
 		err = db.QueryRowContext(ctx, `SELECT j.company,j.title,j.url,coalesce(f.form_url,''),coalesce(f.action,CASE WHEN coalesce(a.status,j.status)='Preparing' THEN j.next_action END,'') FROM jobs j LEFT JOIN form_progress f ON f.job_id=j.id LEFT JOIN applications a ON a.job_id=j.id WHERE j.id=?`, p.JobID).Scan(&p.Company, &p.Role, &p.Posting, &p.Form, &p.Action)
 		if err != nil {
@@ -104,7 +129,7 @@ func registerWorkflow(db *sql.DB) {
 	})
 	http.HandleFunc("GET /workflow", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		p := workflowPage{JobID: positive(q.Get("job")), View: firstNonEmpty(q.Get("view"), "queue"), Filter: q.Get("state"), Today: todayISO()}
+		p := workflowPage{Next: readNextFilter(q), JobID: positive(q.Get("job")), View: firstNonEmpty(q.Get("view"), "queue"), Filter: q.Get("state"), Today: todayISO()}
 		if p.JobID > 0 {
 			p.View = "job"
 		}

@@ -924,3 +924,18 @@ svg.chart rect.c-home { fill: none; stroke: var(--ink); stroke-width: 2.5; }
 @media (max-width: 1000px) {
   .mx-grid.mx-map-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+record-filters { display: block; }
+.record-bar { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem 1rem; margin: 1rem 0; }
+.record-bar label { display: grid; gap: .25rem; font-size: .875rem; font-weight: 600; }
+.record-bar input, .record-bar select { max-width: 100%; min-height: 2.5rem; }
+.record-bar .meta { align-self: center; }
+[data-record][hidden] { display: none !important; }
+@media print { record-filters { display: none; } }
+
+.ats-evidence {list-style: none; padding: 0}
+.ats-evidence li {padding: .75rem 0; border-bottom: 1px solid var(--line, #ddd)}
+.ats-evidence li > .meta {display: block}
+.ats-evidence li > div {margin-top: .3rem; overflow-wrap: anywhere}
+.ats-evidence small {font-weight: 600; margin-right: .3rem}

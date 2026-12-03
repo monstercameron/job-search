@@ -481,11 +481,8 @@ func newMCPServer(db *sql.DB) *mcp.Server {
 		}
 		return nil, savedResult(in.JobID, "base_resume"), nil
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "compare_resume", Description: "Compare recorded job skills with supplied or locally saved resume text. Literal keyword matching only; not an ATS prediction."}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpCompare) (*mcp.CallToolResult, map[string]any, error) {
-		var skills, resume string
-		if e := db.QueryRowContext(ctx, "SELECT COALESCE(skills_required,'') FROM jobs WHERE id=?", in.JobID).Scan(&skills); e != nil {
-			return nil, nil, e
-		}
+	mcp.AddTool(s, &mcp.Tool{Name: "compare_resume", Description: "Compare recorded job skills with supplied or locally saved resume text. Returns required and preferred wording, equivalent names, partial requirements and lines from the selected résumé or résumé-enabled profile."}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpCompare) (*mcp.CallToolResult, map[string]any, error) {
+		var resume string
 		if in.Resume != nil {
 			resume = *in.Resume
 		} else {
@@ -494,8 +491,18 @@ func newMCPServer(db *sql.DB) *mcp.Server {
 				return nil, nil, e
 			}
 		}
-		matched, missing := compareSkills(skills, resume)
-		return nil, map[string]any{"matched": matched, "missing_or_needs_review": missing, "tips": resumeTips(resume), "limitations": "Literal text comparison, not an ATS score or prediction."}, nil
+		evidence, err := reviewJobResume(ctx, db, in.JobID, resume)
+		if err != nil {
+			return nil, nil, err
+		}
+		yes, no := evidence.legacyRequired()
+		missing := strings.Join(no, ", ")
+		if evidence.RequiredTotal == 0 {
+			missing = "No structured skills recorded for this job."
+		} else if strings.TrimSpace(resume) == "" {
+			missing = "Add a base résumé to compare it with the job's recorded skills."
+		}
+		return nil, map[string]any{"matched": strings.Join(yes, ", "), "missing_or_needs_review": missing, "tips": resumeTips(resume), "evidence": evidence, "limitations": "Local wording checks. Employer search settings and screening decisions vary."}, nil
 	})
 	addWorkflowTools(s, db)
 	addApplyTools(s, db)

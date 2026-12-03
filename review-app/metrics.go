@@ -365,6 +365,7 @@ type ABLabelRow struct {
 }
 
 type ABView struct {
+	Facets    leadFilter
 	Verdict   ABVerdict
 	Heads     []ABHead
 	Rows      []ABRow
@@ -379,6 +380,7 @@ type ABView struct {
 }
 
 type MetricsPage struct {
+	Facets   leadFilter
 	Nav      Nav
 	Tiles    []MetricTile
 	Funnel   ChartData
@@ -406,14 +408,50 @@ type jobRec struct {
 }
 
 func loadMetrics(db *sql.DB, now time.Time) (MetricsPage, error) {
+	return metricsFor(db, now, leadFilter{})
+}
+func metricsFor(db *sql.DB, now time.Time, facets leadFilter) (MetricsPage, error) {
 	var p MetricsPage
+	if err := facets.choices(db); err != nil {
+		return p, err
+	}
+	p.Facets = facets
+	clause, args := facets.predicate()
 	all, err := loadApps(db)
 	if err != nil {
 		return p, err
 	}
 	var apps []appRec
 	skipped := 0
+	selected := map[int64]bool{}
+	rows, err := db.Query(`SELECT id,COALESCE(industry,''), COALESCE(work_arrangement,''), COALESCE(location,''),
+		COALESCE(CAST(score_total AS TEXT),''), COALESCE(posting_date,''), COALESCE(date_found,'') FROM jobs WHERE `+clause, args...)
+	if err != nil {
+		return p, err
+	}
+	var jobs []jobRec
+	for rows.Next() {
+		var j jobRec
+		var id int64
+		var sc string
+		if err = rows.Scan(&id, &j.Industry, &j.Arrangement, &j.Location, &sc, &j.Posted, &j.Found); err != nil {
+			rows.Close()
+			return p, err
+		}
+		if n, e := strconv.Atoi(strings.TrimSpace(sc)); e == nil {
+			j.Score, j.Scored = n, true
+		}
+		selected[id] = true
+		jobs = append(jobs, j)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return p, err
+	}
 	for _, a := range all {
+		if !selected[a.JobID] {
+			continue
+		}
 		if a.Skipped {
 			skipped++
 		} else {
@@ -423,32 +461,20 @@ func loadMetrics(db *sql.DB, now time.Time) (MetricsPage, error) {
 	if skipped > 0 {
 		p.Closed = fmt.Sprintf("%d %s closed before you applied %s left out.", skipped, plural2(skipped, "posting", "postings"), plural2(skipped, "is", "are"))
 	}
-	rows, err := db.Query(`SELECT COALESCE(industry,''), COALESCE(work_arrangement,''), COALESCE(location,''),
-		COALESCE(CAST(score_total AS TEXT),''), COALESCE(posting_date,''), COALESCE(date_found,'') FROM jobs`)
-	if err != nil {
-		return p, err
-	}
-	var jobs []jobRec
-	for rows.Next() {
-		var j jobRec
-		var sc string
-		if err = rows.Scan(&j.Industry, &j.Arrangement, &j.Location, &sc, &j.Posted, &j.Found); err != nil {
-			rows.Close()
+	var open, dismissed, inbound int
+	subset := "(SELECT id FROM jobs WHERE " + clause + ")"
+	for _, count := range []struct {
+		query string
+		out   *int
+	}{
+		{"SELECT COUNT(*) FROM jobs WHERE " + nextUpWhere + " AND " + clause, &open},
+		{"SELECT COUNT(*) FROM job_dismissals WHERE job_id IN " + subset, &dismissed},
+		{"SELECT COUNT(*) FROM communications c JOIN applications a ON a.id=c.application_id WHERE c.direction='Received' AND trim(a.applied_date)<>'' AND a.job_id IN " + subset, &inbound},
+	} {
+		if err = db.QueryRow(count.query, args...).Scan(count.out); err != nil {
 			return p, err
 		}
-		if n, e := strconv.Atoi(strings.TrimSpace(sc)); e == nil {
-			j.Score, j.Scored = n, true
-		}
-		jobs = append(jobs, j)
 	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return p, err
-	}
-	var open, dismissed, inbound int
-	db.QueryRow("SELECT COUNT(*) FROM jobs WHERE " + nextUpWhere).Scan(&open)
-	db.QueryRow("SELECT COUNT(*) FROM job_dismissals WHERE job_id IN (SELECT id FROM jobs)").Scan(&dismissed)
-	db.QueryRow("SELECT COUNT(*) FROM communications c JOIN applications a ON a.id=c.application_id WHERE c.direction='Received' AND a.applied_date IS NOT NULL AND trim(a.applied_date)<>''").Scan(&inbound)
 
 	p.Nav = loadNav(db, "metrics", "Metrics")
 	var applied, heard, screening, interview, offer, rejected int
@@ -488,11 +514,12 @@ func loadMetrics(db *sql.DB, now time.Time) (MetricsPage, error) {
 	p.Response = responseChart(applied, heard, inbound)
 	p.Weekly = weeklyChart(apps, now)
 	p.AB = buildAB(apps)
+	p.AB.Facets = facets
 	p.Score = scoreChart(jobs)
 	p.Industry = industryChart(jobs)
 	p.Where = workplaceChart(jobs)
 	p.Age = ageChart(jobs)
-	in, err := computeInsights(db)
+	in, err := insightsForJobs(db, selected)
 	if err != nil {
 		return p, err
 	}
@@ -908,7 +935,7 @@ func metricsHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Method not allowed", 405)
 			return
 		}
-		p, err := loadMetrics(db, time.Now())
+		p, err := metricsFor(db, time.Now(), readLeadFilter(r.URL.Query()))
 		if err != nil {
 			log.Printf("metrics: %v", err)
 			http.Error(w, "Could not read the jobs database", 500)
@@ -948,6 +975,8 @@ func variantHandler(db *sql.DB) http.HandlerFunc {
 			http.Error(w, "Could not save", 500)
 			return
 		}
-		http.Redirect(w, r, "/metrics?labelled="+strconv.FormatInt(id, 10)+"#ab", http.StatusSeeOther)
+		v := readLeadFilter(r.PostForm).values()
+		v.Set("labelled", strconv.FormatInt(id, 10))
+		http.Redirect(w, r, "/metrics?"+v.Encode()+"#ab", http.StatusSeeOther)
 	}
 }

@@ -72,11 +72,34 @@ func stageWhere(stage string) string {
 }
 
 // stageCounts counts the queue by stage, with stage marking the chosen one.
-func stageCounts(db *sql.DB, stage string) ([]NextStage, error) {
+type nextFilter struct {
+	Facets  leadFilter
+	Q, Sort string
+}
+
+func readNextFilter(v url.Values) nextFilter {
+	f := nextFilter{Facets: readLeadFilter(v), Q: strings.TrimSpace(v.Get("q"))}
+	switch s := v.Get("sort"); s {
+	case "posted", "found", "deadline", "company", "title":
+		f.Sort = s
+	}
+	return f
+}
+func (f nextFilter) Restricted() bool { return f.Q != "" || f.Facets.active() }
+func (f nextFilter) where() (string, []any) {
+	clause, args := f.Facets.predicate()
+	if f.Q != "" {
+		clause += " AND instr(lower(company || ' ' || title || ' ' || coalesce(location,'') || ' ' || coalesce(skills_required,'')),lower(?))>0"
+		args = append(args, f.Q)
+	}
+	return nextUpWhere + " AND " + clause, args
+}
+func (f nextFilter) stageCounts(db *sql.DB, stage string) ([]NextStage, error) {
 	out := append([]NextStage(nil), nextStages...)
 	var interested, preparing, total int
+	where, args := f.where()
 	err := db.QueryRow(`SELECT count(*), coalesce(sum(s = 'Interested'), 0), coalesce(sum(s = 'Preparing'), 0)
-		FROM (SELECT `+nextStageOf+` AS s FROM jobs WHERE `+nextUpWhere+`)`).Scan(&total, &interested, &preparing)
+		FROM (SELECT `+nextStageOf+` AS s FROM jobs WHERE `+where+`)`, args...).Scan(&total, &interested, &preparing)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +121,19 @@ func stageCounts(db *sql.DB, stage string) ([]NextStage, error) {
 
 // nextUpIDs returns the queue, or one stage of it, in order.
 func nextUpIDs(db *sql.DB, stage string) ([]int64, error) {
-	rows, err := db.Query("SELECT id FROM jobs WHERE " + nextUpWhere + stageWhere(stage) + " ORDER BY " + nextUpOrder)
+	return (nextFilter{}).ids(db, stage)
+}
+func (f nextFilter) ids(db *sql.DB, stage string) ([]int64, error) {
+	where, args := f.where()
+	order := nextUpOrder
+	if col := sortColumns[f.Sort]; col != "" {
+		dir := " ASC"
+		if descendingByDefault[f.Sort] {
+			dir = " DESC"
+		}
+		order = "nullif(trim(" + col + "),'') IS NULL, " + col + " COLLATE NOCASE" + dir + ", " + nextUpOrder
+	}
+	rows, err := db.Query("SELECT id FROM jobs WHERE "+where+stageWhere(stage)+" ORDER BY "+order, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +157,7 @@ type NextNotice struct {
 
 // NextPage is one job from the queue with its place in it.
 type NextPage struct {
+	Filter                 nextFilter
 	Nav                    Nav
 	Job                    Job
 	N, Total               int
@@ -138,8 +174,14 @@ type NextPage struct {
 	FocusTitle bool
 }
 
-func nextURL(stage string, n int) string {
-	v := url.Values{}
+func (f nextFilter) URL(stage string, n int) string {
+	v := f.Facets.values()
+	if f.Q != "" {
+		v.Set("q", f.Q)
+	}
+	if f.Sort != "" {
+		v.Set("sort", f.Sort)
+	}
 	if n > 1 {
 		v.Set("n", strconv.Itoa(n))
 	}
@@ -153,13 +195,19 @@ func nextURL(stage string, n int) string {
 }
 
 func loadNextPage(db *sql.DB, stage string, n int) (NextPage, error) {
+	return (nextFilter{}).page(db, stage, n)
+}
+func (f nextFilter) page(db *sql.DB, stage string, n int) (NextPage, error) {
 	stage = validStage(stage)
-	ids, err := nextUpIDs(db, stage)
+	ids, err := f.ids(db, stage)
 	if err != nil {
 		return NextPage{}, err
 	}
-	p := NextPage{Total: len(ids), FirstURL: nextURL(stage, 1), Stage: stage}
-	if p.Stages, err = stageCounts(db, stage); err != nil {
+	if err = f.Facets.choices(db); err != nil {
+		return NextPage{}, err
+	}
+	p := NextPage{Filter: f, Total: len(ids), FirstURL: f.URL(stage, 1), Stage: stage}
+	if p.Stages, err = f.stageCounts(db, stage); err != nil {
 		return p, err
 	}
 	for _, st := range p.Stages {
@@ -168,16 +216,16 @@ func loadNextPage(db *sql.DB, stage string, n int) (NextPage, error) {
 		}
 	}
 	if p.Total == 0 {
-		p.Self = nextURL(stage, 1)
+		p.Self = f.URL(stage, 1)
 		return p, nil
 	}
 	p.N = min(max(n, 1), p.Total)
-	p.Self = nextURL(stage, p.N)
+	p.Self = f.URL(stage, p.N)
 	if p.N > 1 {
-		p.PrevURL = nextURL(stage, p.N-1)
+		p.PrevURL = f.URL(stage, p.N-1)
 	}
 	if p.N < p.Total {
-		p.NextURL = nextURL(stage, p.N+1)
+		p.NextURL = f.URL(stage, p.N+1)
 		after, err := loadJob(db, ids[p.N])
 		if err != nil {
 			return p, err
@@ -190,8 +238,8 @@ func loadNextPage(db *sql.DB, stage string, n int) (NextPage, error) {
 
 // queuePosition is the 1-based place of a job in the queue (or the stage
 // of it), or 0.
-func queuePosition(db *sql.DB, stage string, id int64) (int, error) {
-	ids, err := nextUpIDs(db, stage)
+func (f nextFilter) queuePosition(db *sql.DB, stage string, id int64) (int, error) {
+	ids, err := f.ids(db, stage)
 	for i, v := range ids {
 		if v == id {
 			return i + 1, err
@@ -256,7 +304,7 @@ func registerNextUp(db *sql.DB) {
 		}
 		q := r.URL.Query()
 		n, _ := strconv.Atoi(q.Get("n"))
-		p, err := loadNextPage(db, q.Get("stage"), n)
+		p, err := readNextFilter(q).page(db, q.Get("stage"), n)
 		if err != nil {
 			log.Printf("next up: %v", err)
 			http.Error(w, "Could not read the jobs database", 500)
@@ -300,6 +348,7 @@ func registerNextUp(db *sql.DB) {
 		}
 		n, _ := strconv.Atoi(r.FormValue("n"))
 		stage := validStage(r.FormValue("stage"))
+		f := readNextFilter(r.PostForm)
 		var notice *NextNotice
 		var redirect string
 		switch r.FormValue("action") {
@@ -317,7 +366,7 @@ func registerNextUp(db *sql.DB) {
 				http.Error(w, "Could not save", 500)
 				return
 			}
-			pos, err := queuePosition(db, stage, id)
+			pos, err := f.queuePosition(db, stage, id)
 			if err != nil {
 				logTracker(err)
 				http.Error(w, "Could not read the jobs database", 500)
@@ -333,7 +382,7 @@ func registerNextUp(db *sql.DB) {
 			return
 		}
 		if !isFragmentRequest(r) {
-			to := nextURL(stage, n)
+			to := f.URL(stage, n)
 			if strings.Contains(to, "?") {
 				to += "&" + redirect
 			} else {
@@ -342,7 +391,7 @@ func registerNextUp(db *sql.DB) {
 			http.Redirect(w, r, to, http.StatusSeeOther)
 			return
 		}
-		p, err := loadNextPage(db, stage, n)
+		p, err := f.page(db, stage, n)
 		if err != nil {
 			log.Printf("next up: %v", err)
 			http.Error(w, "Could not read the jobs database", 500)

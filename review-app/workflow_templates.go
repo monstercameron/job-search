@@ -8,16 +8,17 @@ const workflowHTML = `
 <nav class="wf-nav" aria-label="Application workflow"><a href="/workflow">Readiness queue</a><a href="/workflow?view=answers">Answer library</a><a href="/workflow?view=mail">Record Gmail update</a><a href="/workflow?view=outcomes">Outcomes</a></nav>
 {{if .Notice}}<p role="status" class="notice">{{.Notice}}</p>{{end}}
 {{if eq .View "queue"}}<section class="panel"><h2>Readiness queue</h2>
-<form method="get" action="/workflow" class="editor"><label>Show jobs<select name="state"><option value="">All states</option>{{range workflowStates}}<option {{if eq . $.Filter}}selected{{end}}>{{.}}</option>{{end}}</select></label><div><button class="btn secondary">Filter queue</button></div></form>
+<form method="get" action="/workflow" class="finder">{{template "queuefields" .Next}}<label>Show jobs<select name="state"><option value="">All states</option>{{range workflowStates}}<option {{if eq . $.Filter}}selected{{end}}>{{.}}</option>{{end}}</select></label><div><button class="btn secondary">Filter queue</button> {{if or .Filter .Next.Restricted .Next.Sort}}<a href="/workflow">Clear filters</a>{{end}}</div></form>
 {{range .Queue}}<article class="wf-row"><h3><a href="/workflow?job={{.ID}}">{{.Title}}</a></h3>
 <p>{{.Company}} · <strong>{{.State}}</strong></p>{{if .Reason}}<p>{{.Reason}}</p>{{end}}{{if .Form}}<a href="{{.Form}}" rel="noreferrer">Open employer form</a>{{end}}</article>{{else}}<p>No jobs in this queue.</p>{{end}}</section>
 {{else if eq .View "answers"}}<section class="panel"><h2>Answer library</h2>
-{{range .Questions}}<article class="wf-row"><h3>{{.prompt}}</h3><p>{{if .scope}}Employer only · {{.scope}}{{else}}General answer{{end}} · {{.jobs}} linked · {{.roles}}</p>
-{{template "wfAnswer" .}}</article>{{else}}<p>Link a screening question from a job to start your answer library.</p>{{end}}</section>
+<record-filters mode="answers" for="answers"></record-filters><div data-record-list="answers">{{range .Questions}}<article class="wf-row" data-record data-name="{{.prompt}}" data-count="{{.jobs}}" data-scope="{{if .scope}}Employer only{{else}}General{{end}}" data-facet="{{if .answer}}Answered{{else}}Unanswered{{end}}" data-find="{{.prompt}} {{.answer}} {{.roles}}"><h3>{{.prompt}}</h3><p>{{if .scope}}Employer only · {{.scope}}{{else}}General answer{{end}} · {{.jobs}} linked · {{.roles}}</p>
+{{template "wfAnswer" .}}</article>{{else}}<p>Link a screening question from a job to start your answer library.</p>{{end}}</div></section>
 {{else if eq .View "mail"}}<section class="panel"><h2>Record a Gmail update</h2><p>The employer and role must match a saved job. For duplicate titles, open the specific job first.</p>{{template "wfMail" .}}</section>
+<section class="panel"><h2>Recorded updates</h2><record-filters mode="mail" for="messages"></record-filters><div data-record-list="messages">{{range .Messages}}<article class="wf-row" data-record data-company="{{.company}}" data-facet="{{.kind}}" data-date="{{.received}}" data-due="{{.follow_up}}"><h3><a href="/track?id={{.id}}#activity">{{.title}}</a></h3><p>{{.company}} · {{.kind}} · {{.received}}{{if .follow_up}} · Follow up {{.follow_up}}{{end}}</p></article>{{else}}<p>No employer emails recorded yet.</p>{{end}}</div></section>
 {{else if eq .View "outcomes"}}<section class="panel"><h2>Application outcomes</h2><p>Rates use submitted applications in each group. Replies count jobs with a recorded recruiter reply or interview email. Interviews also include recorded interviews and interview-stage history.</p>
-{{if .Outcomes}}<div class="wf-table"><table><thead><tr><th>Group</th><th>Value</th><th>Applied</th><th>Replies</th><th>Interviews</th></tr></thead><tbody>
-{{range .Outcomes}}<tr><th>{{.Dimension}}</th><td>{{.Label}}</td><td>{{.Sent}}</td><td>{{.Replies}} ({{.Rate .Replies}})</td><td>{{.Interviews}} ({{.Rate .Interviews}})</td></tr>{{end}}</tbody></table></div>{{else}}<p>No submitted applications yet.</p>{{end}}</section>
+{{if .Outcomes}}<record-filters mode="outcomes" for="outcomes"></record-filters><div class="wf-table"><table><thead><tr><th>Group</th><th>Value</th><th>Applied</th><th>Replies</th><th>Interviews</th></tr></thead><tbody data-record-list="outcomes">
+{{range .Outcomes}}<tr data-record data-name="{{.Label}}" data-facet="{{.Dimension}}" data-sent="{{.Sent}}" data-replies="{{.Replies}}" data-interviews="{{.Interviews}}"><th>{{.Dimension}}</th><td>{{.Label}}</td><td>{{.Sent}}</td><td>{{.Replies}} ({{.Rate .Replies}})</td><td>{{.Interviews}} ({{.Rate .Interviews}})</td></tr>{{end}}</tbody></table></div>{{else}}<p>No submitted applications yet.</p>{{end}}</section>
 {{else}}
 <section class="panel"><h2>Employer form</h2>
 <a href="{{if .Form}}{{.Form}}{{else}}{{.Posting}}{{end}}" rel="noreferrer">Resume employer form</a>
@@ -27,8 +28,8 @@ const workflowHTML = `
 <div><button class="btn secondary">Save form progress</button></div></form></section>
 
 <section class="panel"><h2>Screening questions</h2>
-{{range .Questions}}<article class="wf-row"><h3>{{.prompt}}</h3><p>{{if .scope}}Employer only · {{.scope}}{{else}}General answer{{end}}</p>
-<form method="post" action="/workflow/save" class="editor">{{template "wfJob" $}}{{template "wfAnswerFields" .}}</form></article>{{end}}
+<record-filters mode="questions" for="screening"></record-filters><div data-record-list="screening">{{range .Questions}}<article class="wf-row" data-record data-name="{{.prompt}}" data-scope="{{if .scope}}Employer only{{else}}General{{end}}" data-facet="{{if .answer}}Answered{{else}}Unanswered{{end}}" data-find="{{.prompt}} {{.answer}} {{.scope}}"><h3>{{.prompt}}</h3><p>{{if .scope}}Employer only · {{.scope}}{{else}}General answer{{end}}</p>
+<form method="post" action="/workflow/save" class="editor">{{template "wfJob" $}}{{template "wfAnswerFields" .}}</form></article>{{end}}</div>
 <form method="post" action="/workflow/save" class="editor">{{template "wfJob" .}}<input type="hidden" name="action" value="question">
 <label>Question on the form<input required name="prompt"></label><label>Reuse this answer<select name="scope"><option value="employer">Only at this employer</option><option value="general">Across employers</option></select></label><div><button class="btn secondary">Link question</button></div></form></section>
 
@@ -37,16 +38,16 @@ const workflowHTML = `
 <form method="post" action="/workflow/save">{{template "wfJob" .}}<input type="hidden" name="action" value="check"><button name="result" value="Check" class="btn secondary">Check public job board</button></form>
 <details class="adder"><summary>Record a browser check</summary><form method="post" action="/workflow/save" class="editor">{{template "wfJob" .}}<input type="hidden" name="action" value="check">
 <label>Posting status<select name="result"><option>Open</option><option>Closed</option><option>Unverified</option></select></label><label>Posting evidence<input required name="evidence"></label><div><button class="btn secondary">Save posting check</button></div></form></details>
-{{range .Checks}}<p>{{.checked_at}} UTC · <strong>{{.result}}</strong> · {{.evidence}} · <a href="{{.posting_url}}" rel="noreferrer">Checked URL</a></p>{{end}}</section>
+<record-filters mode="checks" for="checks"></record-filters><div data-record-list="checks">{{range .Checks}}<p data-record data-date="{{.checked_at}}" data-facet="{{.result}}">{{.checked_at}} UTC · <strong>{{.result}}</strong> · {{.evidence}} · <a href="{{.posting_url}}" rel="noreferrer">Checked URL</a></p>{{end}}</div></section>
 
 <section class="panel" id="history"><h2>Submission history</h2>
-{{range .History}}<details class="adder"><summary>{{.submitted_at}} · {{.submission_key}}</summary>
+<record-filters mode="history" for="history-files"></record-filters><div data-record-list="history-files">{{range .History}}<details class="adder" data-record data-name="{{.submission_key}}" data-date="{{.submitted_at}}" data-facet="{{if or .resume_file .letter_file}}With files{{else}}Without files{{end}}"><summary>{{.submitted_at}} · {{.submission_key}}</summary>
 <p>Confirmation · {{if .confirmation}}{{.confirmation}}{{else}}Unrecorded{{end}}</p>
 <h3>Résumé · {{if .resume_name}}{{.resume_name}}{{else}}Unrecorded{{end}}</h3><pre>{{.resume_text}}</pre>
 <h3>Cover letter · {{if .letter_name}}{{.letter_name}}{{else}}Unrecorded{{end}}</h3><pre>{{.letter_text}}</pre>
 {{if .resume_file}}<p><a href="/workflow/file?id={{.id}}&amp;kind=resume">Download submitted résumé · {{.resume_file}}</a></p>{{end}}{{if .letter_file}}<p><a href="/workflow/file?id={{.id}}&amp;kind=letter">Download submitted letter · {{.letter_file}}</a></p>{{end}}
 <h3>Screening answers sent</h3><pre>{{if .answers}}{{.answers}}{{else}}Unrecorded{{end}}</pre></details>
-{{else}}<p>No submission snapshot recorded for this job.</p>{{end}}
+{{else}}<p>No submission snapshot recorded for this job.</p>{{end}}</div>
 <details class="adder"><summary>Record a confirmed submission</summary><form method="post" enctype="multipart/form-data" action="/workflow/save" class="editor">{{template "wfJob" .}}<input type="hidden" name="action" value="submission">
 <label>Exact résumé file sent (optional, up to 5 MiB)<input type="file" name="resume_file"></label><label>Exact cover letter file sent (optional, up to 5 MiB)<input type="file" name="letter_file"></label>
 <label>Submitted at (local time)<input required type="datetime-local" name="submitted_at"></label><label>Employer confirmation<input required name="confirmation"></label>

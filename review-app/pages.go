@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"html/template"
@@ -45,6 +46,7 @@ type AppGroup struct {
 }
 
 type TrackerPage struct {
+	Versions                                []map[string]any
 	Nav                                     Nav
 	Job                                     TrackerJob
 	Info                                    Job
@@ -52,8 +54,7 @@ type TrackerPage struct {
 	Total                                   int
 	Resumes, Letters                        []TrackerRecord
 	Base, Resume, ResumeTitle               string
-	Matched, Missing                        []string
-	MatchNote                               string
+	Evidence                                resumeEvidence
 	ActiveID                                int64
 	HasApp, HasBase                         bool
 	ResumeTips                              []string
@@ -114,9 +115,14 @@ func registerTracker(db *sql.DB) {
 			return
 		}
 		f := parseAppFilter(r.URL.Query())
+		if err := f.Facets.choices(db); err != nil {
+			http.Error(w, "Could not load filters", 500)
+			return
+		}
+		clause, args := f.Facets.predicate()
 		rows, err := db.Query(`SELECT j.id,j.company,j.title,a.status,COALESCE(a.applied_date,''),COALESCE(a.follow_up_date,''),COALESCE(a.contact,''),COALESCE(a.notes,''),COALESCE(a.feeling,''),COALESCE(a.feeling_notes,''),COALESCE(CAST(j.score_total AS TEXT),''),
 			COALESCE((SELECT MAX(t) FROM (SELECT occurred_at t FROM communications WHERE application_id=a.id UNION ALL SELECT occurred_at FROM application_events WHERE application_id=a.id UNION ALL SELECT scheduled_at FROM interviews WHERE application_id=a.id AND scheduled_at <= strftime('%Y-%m-%dT%H:%M','now','localtime'))),'')
-			FROM applications a JOIN jobs j ON j.id=a.job_id ORDER BY CASE WHEN a.follow_up_date IS NULL OR a.follow_up_date='' THEN 1 ELSE 0 END, a.follow_up_date, j.company`)
+			, j.id IN (SELECT id FROM jobs WHERE `+clause+`) FROM applications a JOIN jobs j ON j.id=a.job_id ORDER BY CASE WHEN a.follow_up_date IS NULL OR a.follow_up_date='' THEN 1 ELSE 0 END, a.follow_up_date, j.company,j.id`, args...)
 		if err != nil {
 			http.Error(w, "Could not load applications", 500)
 			return
@@ -127,15 +133,18 @@ func registerTracker(db *sql.DB) {
 		active := AppGroup{Key: "active", Title: "In progress", Note: "Applied and waiting, or in interviews."}
 		later := AppGroup{Key: "later", Title: "Not applied yet", Note: "Tracked while you research or prepare."}
 		closed := AppGroup{Key: "closed", Title: "Closed", Note: "Accepted, rejected, withdrawn, or closed."}
-		today := time.Now().Format("2006-01-02")
+		now := time.Now()
+		today := now.Format(time.DateOnly)
+		weekEnd := now.AddDate(0, 0, 7).Format(time.DateOnly)
 		for rows.Next() {
 			var j TrackerJob
-			if err = rows.Scan(&j.ID, &j.Company, &j.Title, &j.Status, &j.Applied, &j.Followup, &j.Contact, &j.Notes, &j.Feeling, &j.FeelingNotes, &j.Score, &j.LastActivity); err != nil {
+			var matchesFacets bool
+			if err = rows.Scan(&j.ID, &j.Company, &j.Title, &j.Status, &j.Applied, &j.Followup, &j.Contact, &j.Notes, &j.Feeling, &j.FeelingNotes, &j.Score, &j.LastActivity, &matchesFacets); err != nil {
 				http.Error(w, "Could not read applications", 500)
 				return
 			}
 			p.Total++
-			if !f.matches(j) {
+			if !matchesFacets || !f.matches(j) || !f.matchesFollowup(j, today, weekEnd) {
 				continue
 			}
 			stage := statusStage[j.Status]
@@ -169,9 +178,19 @@ func registerTracker(db *sql.DB) {
 			if len(g.Jobs) == 0 || (f.Show != "" && f.Show != g.Key) {
 				continue
 			}
-			sortApps(g.Jobs, f.Sort)
+			if f.Layout != "list" {
+				sortApps(g.Jobs, f.Sort)
+			}
 			p.Shown += len(g.Jobs)
 			p.Groups = append(p.Groups, g)
+		}
+		if f.Layout == "list" && p.Shown > 0 {
+			flat := AppGroup{Title: "Matching applications"}
+			for _, g := range p.Groups {
+				flat.Jobs = append(flat.Jobs, g.Jobs...)
+			}
+			sortApps(flat.Jobs, f.Sort)
+			p.Groups = []AppGroup{flat}
 		}
 		title := "Applications"
 		if f.Narrowed() {
@@ -211,7 +230,47 @@ func registerTracker(db *sql.DB) {
 		p.ResumeTips = resumeTips(p.Base)
 		p.Saved = r.URL.Query().Get("saved")
 		p.SavedText = savedMessages[p.Saved]
+		var err error
+		p.Versions, err = workflowRows(r.Context(), db, `SELECT d.id,d.title,d.updated_at,j.id AS job_id,j.company,j.title AS role FROM application_documents d JOIN applications a ON a.id=d.application_id JOIN jobs j ON j.id=a.job_id WHERE d.kind='Resume' ORDER BY d.updated_at DESC,d.id DESC`)
+		if err != nil {
+			http.Error(w, "Could not read saved versions", 500)
+			return
+		}
 		render(w, "resume", p)
+	})
+
+	http.HandleFunc("/resume-preview", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			http.Error(w, "Method not allowed", 405)
+			return
+		}
+		if !localPost(r) {
+			http.Error(w, "Local browser origin required", 403)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+		if parseForm(r) != nil {
+			http.Error(w, "Invalid form", 400)
+			return
+		}
+		id := positive(r.FormValue("job_id"))
+		job, err := loadJob(db, id)
+		if err == sql.ErrNoRows {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			http.Error(w, "Could not read job", 500)
+			return
+		}
+		p := TrackerPage{Nav: loadNav(db, "apps", "Draft résumé review"), Job: TrackerJob{ID: id, Title: job.Title, Company: job.Company}, Resume: r.FormValue("content")}
+		p.Evidence, err = reviewJobResume(r.Context(), db, id, p.Resume)
+		if err != nil {
+			http.Error(w, "Could not review the draft", 500)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		render(w, "resumePreview", p)
 	})
 
 	http.HandleFunc("/track", func(w http.ResponseWriter, r *http.Request) {
@@ -506,15 +565,11 @@ func loadTrackPage(db *sql.DB, id int64, back, saved string, doc int64) (p Track
 			p.Resume, p.ResumeTitle = d.C, "“"+d.B+"”"
 		}
 	}
-	var skills string
-	if err = db.QueryRow("SELECT COALESCE(skills_required,'') FROM jobs WHERE id=?", id).Scan(&skills); err != nil {
-		return p, 500, "Could not read skills"
-	}
-	matched, missing := compareSkills(skills, p.Resume)
-	if strings.TrimSpace(skills) == "" || strings.TrimSpace(p.Resume) == "" {
-		p.MatchNote = missing
-	} else {
-		p.Matched, p.Missing = splitList(matched), splitList(missing)
+	if strings.TrimSpace(p.Resume) != "" {
+		p.Evidence, err = reviewJobResume(context.Background(), db, id, p.Resume)
+		if err != nil {
+			return p, 500, "Could not review the résumé"
+		}
 	}
 	return p, 0, ""
 }
