@@ -43,6 +43,16 @@ Paste your actual résumé on the **Résumé** page; each job's **Résumé match
 
 The app creates additive `applications`, `interviews`, `communications`, `application_documents`, and `tracker_settings` tables at startup. Saving application status also updates the job status and dates displayed on the job review page. The app is for localhost use: it answers only requests addressed to localhost, 127.0.0.1 or ::1 (so another website cannot read your data through DNS rebinding), and accepts writes only from the same local browser origin.
 
+## Application workflow
+
+Open **Workflow** to see which leads are ready and which need answers, a posting check or a browser action. Open a role to save its form URL, link screening questions and review dated posting evidence. Employer-specific answers stay scoped to that employer. General answers update all linked roles. The public-board checker reads Greenhouse, Lever and Ashby. Record a browser check for other sites or inconclusive responses.
+
+When reviewing mail with the connected Gmail assistant, pass each matched message to `import_gmail_update` using its stable message ID, exact employer and role. For duplicate titles, verify the requisition and include its tracker job ID. Leave ambiguous mail for review. Choose Receipt, Recruiter reply, Interview or Rejection. For a promised interval, pass its upper bound and unit. Business days skip weekends. The tracker records a summary and a hash of the ID locally. It can also record the same fields from **Record Gmail update**.
+
+Use **Record a confirmed submission** on a job, or supply `submission` to `track_application`, to freeze the sent document versions, actual uploaded files, screening answers, timestamp and confirmation. Give a separate resubmission its own reference. Older jobs show only evidence that was recorded. The Outcomes page compares reply and interview counts and rates by source, role category and fit score.
+
+These records and attachments live in the local tracker database. A database export includes them. The public site build contains only app code and bundled static assets.
+
 ## Profile
 
 **Profile** holds everything your résumé is built from: name and contact details, summary, experience, skill groups, projects, and education and training. Each part has an **Edit** disclosure. Roles, skill groups, projects and courses can be added, reordered with **Move up** and **Move down**, or removed. Untick **Include on the résumé** to keep an entry for reference but leave it out of the résumé text; Education starts that way. While no education entry is on the résumé, `save_tailored_resume` refuses an education section or a degree, so a tailored résumé cannot claim schooling you left off. The side column holds your search preferences and a list of claims to keep accurate when tailoring. **Copy profile into base résumé** writes the profile as plain text into the base résumé, which every job page's résumé match uses; **Preview the résumé text** shows the text first. Printing the Profile page gives a clean résumé layout without the editing controls.

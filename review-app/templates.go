@@ -124,6 +124,7 @@ func relDay(s string) string {
 }
 
 var pageFuncs = template.FuncMap{
+	"workflowStates":  func() []string { return []string{"Ready", "Needs answer", "Needs browser action"} },
 	"officialWebsite": officialWebsite,
 	"researchURL": func(company, destination string) string {
 		query := company
@@ -193,7 +194,7 @@ var pageFuncs = template.FuncMap{
 	},
 }
 
-var pages = template.Must(template.New("pages").Funcs(pageFuncs).Parse(layoutHTML + jobsHTML + trackerHTML + profileHTML + nextupHTML + metricsHTML + dataHTML))
+var pages = template.Must(template.New("pages").Funcs(pageFuncs).Parse(layoutHTML + jobsHTML + trackerHTML + profileHTML + nextupHTML + metricsHTML + dataHTML + workflowHTML))
 
 const layoutHTML = `
 {{define "top"}}<!doctype html>
@@ -209,6 +210,7 @@ const layoutHTML = `
 
 {{define "tabs"}}<a href="/" {{if eq .Active "jobs"}}aria-current="page"{{end}}>{{icon "jobs"}}<span class="tab-label">Jobs</span>{{if eq .Active "jobs"}}<span class="tab-mark" aria-hidden="true"></span>{{end}}</a>
 <a href="/next" {{if eq .Active "next"}}aria-current="page"{{end}}>{{icon "next"}}<span class="tab-label">Next up</span>{{if eq .Active "next"}}<span class="tab-mark" aria-hidden="true"></span>{{end}}</a>
+<a href="/workflow" {{if eq .Active "workflow"}}aria-current="page"{{end}}>{{icon "flag"}}<span class="tab-label">Workflow</span></a>
 <a href="/tracker" {{if eq .Active "apps"}}aria-current="page"{{end}}>{{icon "apps"}}<span class="tab-label">Applications <span class="count" aria-hidden="true">{{.Apps}}</span></span><span class="sr"> ({{.Apps}} tracked)</span>{{if eq .Active "apps"}}<span class="tab-mark" aria-hidden="true"></span>{{end}}</a>
 <a href="/profile" {{if eq .Active "profile"}}aria-current="page"{{end}}>{{icon "profile"}}<span class="tab-label">Profile</span>{{if eq .Active "profile"}}<span class="tab-mark" aria-hidden="true"></span>{{end}}</a>
 <a href="/resume" {{if eq .Active "resume"}}aria-current="page"{{end}}>{{icon "resume"}}<span class="tab-label">Résumé</span>{{if eq .Active "resume"}}<span class="tab-mark" aria-hidden="true"></span>{{end}}</a>

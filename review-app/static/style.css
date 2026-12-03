@@ -210,6 +210,13 @@ details[open] > summary::before { transform: rotate(45deg); }
 /* Panels and forms */
 .panel { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); padding: 24px; }
 .panel + .panel { margin-top: 20px; }
+.wf-nav { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: 1rem 0; }
+.wf-nav a { padding: .35rem 0; }
+.wf-row { padding: 1rem 0; border-bottom: 1px solid var(--rule); }
+.wf-row p { margin: .35rem 0; }
+.wf-table { overflow-x: auto; }
+.wf-table th, .wf-table td { padding: .5rem .8rem; text-align: left; }
+#history pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .panel > h2 { font-size: 21px; }
 .panel > h2 + .meta { margin-top: 4px; }
 .panel h3 { font-size: 17px; margin: 24px 0 8px; }

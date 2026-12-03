@@ -16,7 +16,7 @@ import (
 // migrateAll adds every table and column the app needs. Each step only adds
 // what is missing, so it is safe on every start.
 func migrateAll(db *sql.DB) error {
-	for _, step := range []func(*sql.DB) error{migrateTracker, migrateIndustry, migrateProfile, migrateNextUp, migrateMetrics, migrateInsights} {
+	for _, step := range []func(*sql.DB) error{migrateTracker, migrateIndustry, migrateProfile, migrateNextUp, migrateMetrics, migrateInsights, migrateWorkflow} {
 		if err := step(db); err != nil {
 			return err
 		}
@@ -30,6 +30,7 @@ func registerAll(db *sql.DB, canImport bool) {
 	registerProfile(db)
 	registerResumeFiles(db)
 	registerNextUp(db)
+	registerWorkflow(db)
 	registerMetrics(db)
 	registerData(db, canImport)
 	http.HandleFunc("/", jobsHandler(db))

@@ -60,6 +60,7 @@ const trackerHTML = `
 {{if .Info.Dismissed}}<form method="post" action="/next/save" class="restore"><p class="meta">You marked this job not interested, so it is hidden from Next up. Its status is unchanged.</p><input type="hidden" name="action" value="restore"><input type="hidden" name="job_id" value="{{.Info.ID}}"><button class="btn secondary">{{icon "next"}}Put back in Next up</button></form>{{end}}
 <nav class="jump" aria-label="On this page"><a href="#status">Status</a><a href="#activity">Activity</a><a href="#documents">Résumé and cover letter</a><a href="#about">About the job</a></nav>
 </div>
+<p><a href="/workflow?job={{.Job.ID}}">Form progress, screening answers and submission history</a></p>
 <div class="track-grid{{if .HasApp}} tracked{{end}}">
 <div class="track-main">
 

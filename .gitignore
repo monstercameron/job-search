@@ -7,6 +7,8 @@
 *.db-*
 *.db3
 applications/
+# Local application research, screenshots and form drafts.
+/work/
 
 # The owner's own details and notes stay on this machine. owner.example.md is
 # the committed template for owner.md.

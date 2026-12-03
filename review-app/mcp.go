@@ -497,6 +497,7 @@ func newMCPServer(db *sql.DB) *mcp.Server {
 		matched, missing := compareSkills(skills, resume)
 		return nil, map[string]any{"matched": matched, "missing_or_needs_review": missing, "tips": resumeTips(resume), "limitations": "Literal text comparison, not an ATS score or prediction."}, nil
 	})
+	addWorkflowTools(s, db)
 	addApplyTools(s, db)
 	addInsightTools(s, db)
 	return s

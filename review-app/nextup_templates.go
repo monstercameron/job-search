@@ -3,6 +3,7 @@ package main
 const nextupHTML = `
 {{define "nextup"}}{{template "top" .Nav}}
 <div class="page-head has-tile"><span class="tile" aria-hidden="true">{{icon "next"}}</span><h1>Next up</h1><p class="lede">Jobs you have not applied to yet, one at a time, best match first. Pick a stage to work through only those jobs. A job leaves this list once you apply to it or mark it not interested.</p></div>
+<p><a href="/workflow">View readiness and application blockers</a></p>
 {{if .Nav.Jobs}}<div id="next-stages">{{template "nextstages" .}}</div>{{end}}
 <div id="next-view">{{template "nextview" .}}</div>
 {{template "bottom"}}{{end}}

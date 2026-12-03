@@ -8,6 +8,7 @@ const metricsHTML = `
 
 <dl class="mx-tiles">{{range .Tiles}}<div><dt>{{.Label}}</dt><dd><strong>{{.Value}}</strong><span class="meta">{{.Note}}</span></dd></div>{{end}}</dl>
 {{with .Closed}}<p class="meta mx-quiet">{{.}}</p>{{end}}
+<p><a href="/workflow?view=outcomes">Compare replies and interviews by source, role type and fit score</a></p>
 
 <section class="panel mx" id="pipeline" aria-labelledby="pipeline-h">
 <h2 id="pipeline-h">{{icon "progress"}}Pipeline and replies</h2>

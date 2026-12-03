@@ -31,14 +31,15 @@ type mcpTailored struct {
 }
 
 type mcpTrack struct {
-	JobID         int64  `json:"job_id"`
-	Status        string `json:"status" jsonschema:"Preparing (started, not sent) or Applied (the user saw the employer's confirmation)"`
-	AppliedDate   string `json:"applied_date,omitempty" jsonschema:"YYYY-MM-DD; defaults to today when status is Applied"`
-	FollowUpDate  string `json:"follow_up_date,omitempty" jsonschema:"YYYY-MM-DD; defaults to 7 days after applying"`
-	Via           string `json:"via,omitempty" jsonschema:"Where it was sent, for example 'Lever application form'"`
-	ResumeTitle   string `json:"resume_title,omitempty" jsonschema:"Name of the résumé version that was uploaded"`
-	Notes         string `json:"notes,omitempty" jsonschema:"Confirmation number, answers worth remembering, or anything the user said"`
-	ResumeVariant string `json:"resume_variant,omitempty" jsonschema:"Label of the résumé version for the Metrics page A/B comparison, the same label passed to save_tailored_resume; empty keeps the current label"`
+	Submission    *sentMaterials `json:"submission,omitempty" jsonschema:"Archive the evidence and exact materials used for a confirmed submission"`
+	JobID         int64          `json:"job_id"`
+	Status        string         `json:"status" jsonschema:"Preparing (started, not sent) or Applied (the user saw the employer's confirmation)"`
+	AppliedDate   string         `json:"applied_date,omitempty" jsonschema:"YYYY-MM-DD; defaults to today when status is Applied"`
+	FollowUpDate  string         `json:"follow_up_date,omitempty" jsonschema:"YYYY-MM-DD; defaults to 7 days after applying"`
+	Via           string         `json:"via,omitempty" jsonschema:"Where it was sent, for example 'Lever application form'"`
+	ResumeTitle   string         `json:"resume_title,omitempty" jsonschema:"Name of the résumé version that was uploaded"`
+	Notes         string         `json:"notes,omitempty" jsonschema:"Confirmation number, answers worth remembering, or anything the user said"`
+	ResumeVariant string         `json:"resume_variant,omitempty" jsonschema:"Label of the résumé version for the Metrics page A/B comparison, the same label passed to save_tailored_resume; empty keeps the current label"`
 }
 
 func jobFields(ctx context.Context, db *sql.DB, id int64) (map[string]string, error) {
@@ -114,6 +115,20 @@ func addApplyTools(s *mcp.Server, db *sql.DB) {
 			"education":           "Leave optional education fields blank. If a required field asks, answer truthfully from the Profile's education entries (education_private), including entries kept off the résumé. Never claim a degree, certificate or graduation the Profile does not list.",
 			"demographics":        "Voluntary EEO, gender, race, veteran and disability questions: ask the user or choose 'decline to self-identify'. Never guess.",
 		}
+		form := job["url"]
+		action := job["next_action"]
+		var resumeURL, browserAction string
+		err = db.QueryRowContext(ctx, "SELECT form_url,action FROM form_progress WHERE job_id=?", in.JobID).Scan(&resumeURL, &browserAction)
+		if err == nil {
+			form = firstNonEmpty(resumeURL, form)
+			action = browserAction
+		} else if err != sql.ErrNoRows {
+			return nil, nil, err
+		}
+		questions, err := workflowRows(ctx, db, linkedQuestions, in.JobID)
+		if err != nil {
+			return nil, nil, err
+		}
 		app := map[string]any{}
 		var aid int64
 		var status, applied string
@@ -134,21 +149,23 @@ func addApplyTools(s *mcp.Server, db *sql.DB) {
 			}
 		}
 		return nil, map[string]any{
-			"job":                  posting,
-			"candidate":            candidate,
-			"missing_from_profile": missing,
-			"standard_answers":     answers,
-			"summary":              p.F["summary"],
-			"target_roles":         p.F["target_roles"],
-			"experience":           entryMaps(p.Experience),
-			"skills":               entryMaps(p.Skills),
-			"projects":             entryMaps(p.Projects),
-			"education_private":    entryMaps(p.Education),
-			"accuracy_rules":       p.Notes,
-			"resume_rules":         atsRules,
-			"resume_layout":        resumeFormat,
-			"current_base_resume":  profileText(p),
-			"application":          app,
+			"job":                        posting,
+			"candidate":                  candidate,
+			"missing_from_profile":       missing,
+			"standard_answers":           answers,
+			"linked_screening_questions": questions,
+			"resume_form_url":            form, "browser_action": action,
+			"summary":             p.F["summary"],
+			"target_roles":        p.F["target_roles"],
+			"experience":          entryMaps(p.Experience),
+			"skills":              entryMaps(p.Skills),
+			"projects":            entryMaps(p.Projects),
+			"education_private":   entryMaps(p.Education),
+			"accuracy_rules":      p.Notes,
+			"resume_rules":        atsRules,
+			"resume_layout":       resumeFormat,
+			"current_base_resume": profileText(p),
+			"application":         app,
 			"steps": []string{
 				"1. Read the posting at job.url and note its exact required wording.",
 				"2. Write a tailored résumé from the profile only, following accuracy_rules and resume_rules, in resume_layout. Call save_tailored_resume; fix every error it returns and resave. Show the user the warnings worth acting on.",
@@ -273,6 +290,12 @@ func trackApplication(ctx context.Context, db *sql.DB, in mcpTrack) (*mcp.CallTo
 		status = old
 	}
 	if in.Status == "Applied" {
+		if applied == "" && in.Submission != nil && len(in.Submission.SubmittedAt) >= 10 && validDate(in.Submission.SubmittedAt[:10]) {
+			applied = in.Submission.SubmittedAt[:10]
+		}
+		if in.Submission != nil && oldApplied != "" {
+			applied = oldApplied
+		}
 		if applied == "" {
 			applied = oldApplied
 		}
@@ -285,6 +308,9 @@ func trackApplication(ctx context.Context, db *sql.DB, in mcpTrack) (*mcp.CallTo
 		if follow == "" {
 			t, _ := time.Parse("2006-01-02", applied)
 			follow = t.AddDate(0, 0, 7).Format("2006-01-02")
+		}
+		if statusStage[status] == "closed" {
+			follow = oldFollow
 		}
 	} else {
 		applied, follow = oldApplied, firstNonEmpty(follow, oldFollow)
@@ -307,7 +333,16 @@ func trackApplication(ctx context.Context, db *sql.DB, in mcpTrack) (*mcp.CallTo
 			return nil, nil, err
 		}
 	}
-	if in.Status == "Applied" && old != "Applied" {
+	if in.Status == "Applied" && (statusRank(old) < rankApplied || in.Submission != nil) {
+		materials := sentMaterials{Confirmation: in.Notes}
+		if in.Submission != nil {
+			materials = *in.Submission
+		}
+		if err = archiveSubmission(ctx, tx, in.JobID, materials, applied, in.ResumeTitle); err != nil {
+			return nil, nil, err
+		}
+	}
+	if in.Status == "Applied" && statusRank(old) < rankApplied {
 		var parts []string
 		parts = append(parts, "Application submitted")
 		if v := strings.TrimSpace(in.Via); v != "" {
