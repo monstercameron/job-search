@@ -1,0 +1,37 @@
+Alex Example
+Software Engineer
+alex@example.test | https://example.test/alex
+
+SUMMARY
+Builds dispatch software and helps operations teams diagnose missing shipment records.
+
+WORK EXPERIENCE
+Senior Systems Engineer, North Canal Freight | Apr 2022 – Present
+- Designed a dispatch queue that kept urgent shipments visible to operators across the morning and evening changes of shift.
+- Changed the planning dashboard to show the last successful import beside each route, giving operators a way to spot stale schedules.
+- Replaced a manual delivery reconciliation step with a SQL query and reviewed the results with the operations team before rollout.
+- Built a service health view that let support staff distinguish a delayed scanner from a stalled import without opening the database.
+- Created a weekly route report and documented the difference between planned departure times and actual warehouse scans.
+Software Engineer, Maple Dispatch | May 2019 – Mar 2022
+- Traced missed alerts to duplicate event identifiers and wrote a replay test that exposed the failure before the next deployment.
+- Worked with warehouse staff to reconcile overnight scans against the dispatch register and recorded exceptions for the next shift.
+- Interviewed evening dispatchers about recurring handoff errors and turned the findings into worked examples in the team handbook.
+- Wrote recovery instructions for a partial manifest import and rehearsed the handoff with the operations lead before deployment.
+- Added a data quality check for unexpected gaps in shipment histories and tested it against the previous month of delivery records.
+Operations Analyst, Elm Logistics | Jul 2016 – Apr 2019
+- Documented the procedure for restoring delayed shipments and tested the instructions with a dispatcher during a scheduled exercise.
+- Added a test for clock changes after a delayed shipment appeared under the wrong service date in a weekly operations report.
+- Reviewed incident reports with support engineers and grouped recurring failures by the point where the shipment record first changed.
+- Flagged duplicate route identifiers during ingestion and included the source filename in the error message for follow-up.
+- Published an on-call checklist that linked each alert to its owner, its log query and the last successful batch of shipment records.
+
+PROJECTS
+Route Replay | https://example.test/routes
+- Published a replay tool for delayed dispatch events.
+Shift Notes | https://example.test/notes
+- Built a searchable shift handoff log.
+
+SKILLS
+Languages: Go, SQL, Python
+Platforms: Linux, PostgreSQL
+Tools: Git, CMake, Grafana

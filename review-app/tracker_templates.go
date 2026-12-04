@@ -1,16 +1,18 @@
 package main
 
 const trackerHTML = `
+{{define "skillCount"}}<p>The cited wording names {{len .Matched}} distinct {{if eq (len .Matched) 1}}option{{else}}options{{end}}{{if .Matched}} ({{range $i,$term:=.Matched}}{{if $i}}, {{end}}{{$term}}{{end}}){{end}}. The posting asks for {{.Minimum}}.</p>{{end}}
 {{define "resumeEvidence"}}{{if .Requirements}}<p><strong>Required {{.RequiredFound}} of {{.RequiredTotal}}</strong> · Preferred {{.PreferredFound}} of {{.PreferredTotal}}</p>
 <ul class="ats-evidence">{{range .Requirements}}<li><strong>{{.Requirement}}</strong> <span class="meta">{{.Priority}} · {{.Label}}</span>
-{{range .Lines}}<div><small>Résumé</small> <q>{{.Line}}</q></div>{{end}}
-{{if .Unmatched}}<div><small>Still to verify</small> {{range $i,$t:=.Unmatched}}{{if $i}}, {{end}}{{$t}}{{end}}</div>{{end}}
+{{with .Count}}{{template "skillCount" .}}{{end}}{{range .Lines}}<div><small>Résumé</small> <q>{{.Line}}</q></div>{{end}}
+{{with .Note}}<div>{{.}}</div>{{end}}{{with .ContextFields}}<div><small>Also mentioned in</small> {{range $i,$field:=.}}{{if $i}}, {{end}}{{$field}}{{end}}. Add a work example if you have one.</div>{{end}}
+{{if .Unmatched}}<div><small>{{if .Count}}Other listed options{{else}}Still to verify{{end}}</small> {{range $i,$t:=.Unmatched}}{{if $i}}, {{end}}{{$t}}{{end}}</div>{{end}}
 {{range .ProfileLines}}<div><small>Profile</small> <q>{{.Line}}</q></div>{{end}}</li>{{end}}</ul>
-<p class="meta">Counts use the posting’s recorded requirements. An equivalent name can substantiate a skill even when an exact keyword search would miss it. Check quoted lines for context before editing.</p>
+<p class="meta">Counts use wording in your professional experience, education, summary and skills. Names, links and other identifying fields are excluded. An equivalent name can substantiate a skill even when an exact keyword search would miss it. Check quoted lines for context before editing.</p>
 {{else}}<p class="meta">This posting has no structured required or preferred skills to compare.</p>{{end}}{{end}}
 
 {{define "previewForm"}}<form method="post" action="/resume-preview" class="editor"><input type="hidden" name="job_id" value="{{.Job.ID}}"><label>Draft résumé text<textarea name="content" rows="12">{{.Resume}}</textarea></label><div class="form-actions"><button class="btn primary">Review draft</button></div></form>{{end}}
-{{define "resumePreview"}}{{template "top" .Nav}}<p><a href="/track?id={{.Job.ID}}#documents">Back to {{.Job.Title}} at {{.Job.Company}}</a></p><section class="panel"><h1>Draft résumé review</h1>{{template "resumeEvidence" .Evidence}}</section><section class="panel"><h2>Revise the draft</h2>{{template "previewForm" .}}</section>{{template "bottom"}}{{end}}
+{{define "resumePreview"}}{{template "top" .Nav}}<p><a href="/track?id={{.Job.ID}}#documents">Back to {{.Job.Title}} at {{.Job.Company}}</a></p><section class="panel"><h1>Draft résumé review</h1><p class="meta">Compared with the job requirements saved in the tracker.</p>{{template "resumeEvidence" .Evidence}}</section><section class="panel"><h2>Revise the draft</h2>{{template "previewForm" .}}</section>{{template "bottom"}}{{end}}
 
 {{define "saved"}}{{if .SavedText}}<p class="saved" id="saved" tabindex="-1" role="status"{{if .Fragment}} autofocus{{end}}>{{.SavedText}}</p>{{end}}{{end}}
 
@@ -115,12 +117,13 @@ const trackerHTML = `
 <section class="panel" id="documents" aria-labelledby="docs-title"><h2 id="docs-title">{{icon "resume"}}Résumé and cover letter</h2>
 {{if eq .Saved "document"}}{{template "saved" .}}{{end}}
 <h3>Résumé optimizer</h3>
-{{if .Resume}}<p class="meta">Comparing {{.ResumeTitle}} with this posting.</p>{{template "resumeEvidence" .Evidence}}
+{{if not webBuild}}<p><a class="btn primary" href="/resume-pipeline?job={{.Job.ID}}">Generate a tailored résumé</a></p>{{else}}<p class="meta">Open this job in your desktop tracker to generate a résumé with independent review.</p>{{end}}
+{{if .Resume}}<p class="meta">Comparing {{.ResumeTitle}} with the job requirements saved in the tracker.</p>{{template "resumeEvidence" .Evidence}}
 {{else}}<p class="meta">No base résumé saved yet. <a href="/resume?back={{.Self}}">Add your base résumé</a> or paste a draft below.</p>{{end}}
 <details class="adder"><summary>Review an unsaved draft</summary>{{template "previewForm" .}}</details>
 <h3>Versions for this job</h3>
 {{if or .Resumes .Letters}}<record-filters mode="docs" for="docs"></record-filters><ul class="doclist" data-record-list="docs">{{range .Resumes}}<li data-record data-facet="Résumé" data-date="{{.D}}" data-name="{{.B}}" data-find="{{.B}} {{.C}}"><details class="edit"><summary><span class="dockind">Résumé</span> {{.B}} <span class="meta">updated {{fmtDate .D}}</span></summary>
-<p class="linkrow-inline"><a href="{{$.Self}}&doc={{.ID}}&back={{$.Back}}#documents">Check the match against this version</a> · <a class="dl" href="/resume-file?id={{.ID}}&format=pdf" target="_blank" rel="noopener">{{icon "download"}}PDF for upload<span class="sr"> (opens in a new tab)</span></a> · <a class="dl" href="/resume-file?id={{.ID}}&format=docx" download>{{icon "download"}}Word file</a></p>{{template "docForm" (dict $ .)}}</details></li>{{end}}
+<p class="linkrow-inline"><a href="{{$.Self}}&doc={{.ID}}&back={{$.Back}}#documents">Check the match against this version</a> · <a class="dl" href="/resume-file?id={{.ID}}&format=pdf" target="_blank" rel="noopener">{{icon "download"}}PDF file<span class="sr"> (opens in a new tab)</span></a> · <a class="dl" href="/resume-file?id={{.ID}}&format=docx" download>{{icon "download"}}Word file</a></p>{{template "docForm" (dict $ .)}}</details></li>{{end}}
 {{range .Letters}}<li data-record data-facet="Cover letter" data-date="{{.D}}" data-name="{{.B}}" data-find="{{.B}} {{.C}}"><details class="edit"><summary><span class="dockind">Cover letter</span> {{.B}} <span class="meta">updated {{fmtDate .D}}</span></summary>{{template "docForm" (dict $ .)}}</details></li>{{end}}</ul>
 {{else}}<p class="empty-inline">No tailored versions yet.</p>{{end}}
 <div class="adders">

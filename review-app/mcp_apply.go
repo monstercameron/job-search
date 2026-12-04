@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -64,7 +65,7 @@ func jobFields(ctx context.Context, db *sql.DB, id int64) (map[string]string, er
 func entryMaps(list []ProfileEntry) []map[string]any {
 	out := []map[string]any{}
 	for _, e := range list {
-		m := map[string]any{"title": e.Title, "on_resume": e.OnResume, "bullets": splitLines(e.Bullets)}
+		m := map[string]any{"title": e.Title, "on_resume": e.OnResume, "bullets": achievementLines(e.Bullets)}
 		for k, v := range map[string]string{"org": e.Org, "team": e.Place, "dates": dateRange(e.Start, e.End), "url": e.URL} {
 			if v != "" {
 				m[k] = v
@@ -80,15 +81,24 @@ func entryMaps(list []ProfileEntry) []map[string]any {
 }
 
 func addApplyTools(s *mcp.Server, db *sql.DB) {
+	addPipelineTool(s, db)
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(s, &mcp.Tool{Name: "get_application_kit", Annotations: readOnly, Description: "Everything needed to apply to one saved job: the posting details, the candidate's contact details and standard answers, the full profile (including entries kept off the résumé), accuracy rules that must never be broken, ATS résumé rules, the résumé text layout, and tailored versions already saved. Call this first. It does not apply or send anything."}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpJobID) (*mcp.CallToolResult, map[string]any, error) {
-		job, err := jobForResume(ctx, db, in.JobID)
+		job, _, err := jobForResume(ctx, db, in.JobID)
 		if err != nil {
 			return nil, nil, err
 		}
 		p, err := loadProfile(db)
 		if err != nil {
 			return nil, nil, err
+		}
+		var base string
+		err = db.QueryRowContext(ctx, "SELECT value FROM tracker_settings WHERE key='base_resume'").Scan(&base)
+		if err != nil && err != sql.ErrNoRows {
+			return nil, nil, err
+		}
+		if strings.TrimSpace(base) == "" {
+			base = profileText(p)
 		}
 		links := map[string]string{}
 		for _, k := range []string{"website", "github", "linkedin", "devpost", "youtube"} {
@@ -164,13 +174,13 @@ func addApplyTools(s *mcp.Server, db *sql.DB) {
 			"accuracy_rules":      p.Notes,
 			"resume_rules":        atsRules,
 			"resume_layout":       resumeFormat,
-			"current_base_resume": profileText(p),
+			"current_base_resume": base,
 			"application":         app,
 			"steps": []string{
 				"1. Read the posting at job.url and note its exact required wording.",
-				"2. Write a tailored résumé from the profile only, following accuracy_rules and resume_rules, in resume_layout. Call save_tailored_resume; fix every error it returns and resave. Show the user the warnings worth acting on.",
+				"2. For the default version, call generate_reviewed_resume for this job and inspect its approved upload choice. Inspect any findings and gaps. For named A/B variants or manual edits, use save_tailored_resume and independently review the exact export required by the employer.",
 				"3. Call track_application with status Preparing.",
-				"4. Open job.url, fill the form from candidate and standard_answers, upload the PDF that save_tailored_resume exported. Ask the user for anything missing (for example phone, mailing address, referral, non-compete questions).",
+				"4. Open job.url, fill the form from candidate and standard_answers, check the résumé field’s accepted formats and size limit. For an approved run pass these to select_resume_upload and attach its verified file. If the form imports work history, compare questionable job title and employer fields with that résumé using compare_resume_employment. For a manual variant use the independently reviewed export that matches the field. Ask the user for anything missing (for example phone, mailing address, referral, non-compete questions).",
 				"5. Show the user the filled form and let them submit it themselves; CAPTCHAs and the final submit are theirs.",
 				"6. When the user confirms it went through, call track_application with status Applied.",
 			},
@@ -178,7 +188,7 @@ func addApplyTools(s *mcp.Server, db *sql.DB) {
 	})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "save_tailored_resume", Description: "Check a tailored résumé against the accuracy rules (no degree, no X account, no invented figures or employers) and ATS rules, save it as this job's résumé version, and export a text-based PDF, DOCX and TXT for upload. Errors block the save: fix them and call again. Returns warnings, keyword coverage against the posting, and the file paths."}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpTailored) (*mcp.CallToolResult, map[string]any, error) {
-		job, err := jobForResume(ctx, db, in.JobID)
+		job, credentials, err := jobForResume(ctx, db, in.JobID)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -186,13 +196,19 @@ func addApplyTools(s *mcp.Server, db *sql.DB) {
 		if err != nil {
 			return nil, nil, err
 		}
-		check := checkResume(in.Content, p, job["skills_required"], job["skills_preferred"])
+		check := checkResumeForJob(in.Content, p, job["skills_required"], job["skills_preferred"], credentials, nil)
 		if !check.OK {
 			return nil, map[string]any{"saved": false, "check": check}, nil
 		}
 		title := strings.TrimSpace(in.Title)
 		if title == "" {
 			title = strings.TrimSpace(job["company"] + " " + job["title"])
+		}
+		rendered, err := buildResumeFiles(p.F["name"], in.Content)
+		if err != nil {
+			check.OK = false
+			check.Errors = append(check.Errors, err.Error())
+			return nil, map[string]any{"saved": false, "check": check}, nil
 		}
 		docID, err := upsertResumeDoc(ctx, db, in.JobID, title, in.Content)
 		if err != nil {
@@ -203,7 +219,7 @@ func addApplyTools(s *mcp.Server, db *sql.DB) {
 				return nil, nil, err
 			}
 		}
-		files, err := exportResume(dataDir, p.F["name"], job["company"], in.JobID, in.Content)
+		files, err := exportResume(dataDir, p.F["name"], job["company"], in.JobID, rendered)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -400,27 +416,36 @@ func registerResumeFiles(db *sql.DB) {
 			http.Error(w, "Résumé version not found", http.StatusNotFound)
 			return
 		}
-		base := fileSlug(name)
-		if base == "" {
-			base = "Resume"
-		} else {
-			base += "-Resume"
-		}
-		switch r.URL.Query().Get("format") {
+		base := resumeFilename(name)
+		format := r.URL.Query().Get("format")
+		var data []byte
+		switch format {
 		case "docx":
-			data, e := resumeDOCX(content, name+" résumé", name)
+			var e error
+			data, e = resumeDOCX(content, name+" résumé", name)
 			if e != nil {
 				http.Error(w, "Could not build the file", 500)
 				return
 			}
 			w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-			w.Header().Set("Content-Disposition", `attachment; filename="`+base+`.docx"`)
-			w.Write(data)
+			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": base + ".docx"}))
 		default:
+			format = "pdf"
+			data, err = resumePDF(content, name+" résumé", name)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+				return
+			}
 			w.Header().Set("Content-Type", "application/pdf")
-			w.Header().Set("Content-Disposition", `inline; filename="`+base+`.pdf"`)
-			w.Write(resumePDF(content, name+" résumé", name))
+			w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": base + ".pdf"}))
 		}
+		if _, e := verifyResumeFile(content, format, data, false); e != nil {
+			w.Header().Del("Content-Disposition")
+			w.Header().Del("Content-Type")
+			http.Error(w, e.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		w.Write(data)
 	})
 }
 

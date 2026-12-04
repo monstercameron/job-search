@@ -49,7 +49,7 @@ type mcpNewJob struct {
 }
 type mcpUpdateJob struct {
 	JobID  int64          `json:"job_id"`
-	Fields map[string]any `json:"fields" jsonschema:"Fields to change. Allowed fields include company, title, url, location, category, industry, notes, priority, work_arrangement, employment_type, skills_required, posting_status, posting_date (when the employer published the listing, YYYY-MM-DD), application_deadline (YYYY-MM-DD), fit_notes, gaps_questions, salary_min, salary_max, currency, salary_period, source, and next_action. Use null to clear optional fields."`
+	Fields map[string]any `json:"fields" jsonschema:"Fields to change. Allowed fields include company, title, url, location, category, industry, notes, priority, work_arrangement, employment_type, skills_required, posting_status, posting_date, application_deadline, fit_notes, gaps_questions, salary_min, salary_max, currency, salary_period, source, next_action, score_total, score_role, score_qualifications, score_location, score_pay, score_availability, score_confidence, score_explanation, score_as_of, and score_version. Dates use YYYY-MM-DD. Use null to clear optional fields."`
 }
 type mcpApplication struct {
 	JobID         int64   `json:"job_id"`
@@ -156,7 +156,7 @@ func runMCP(db *sql.DB) error {
 
 // newMCPServer builds the tool set shared by the stdio and HTTP transports.
 func newMCPServer(db *sql.DB) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "job-search-tracker", Version: "1.1.0"}, &mcp.ServerOptions{Instructions: "Job search tracker for one person. To apply to a job: get_application_kit, then save_tailored_resume, then track_application. When you save or read a job, record its company's headquarters with set_company and its locations and requirements with set_job_profile; list_profile_gaps shows what is missing. Never invent facts, never claim a degree, never enter the user's X/Twitter account, and let the user submit applications themselves."})
+	s := mcp.NewServer(&mcp.Implementation{Name: "job-search-tracker", Version: "1.1.0"}, &mcp.ServerOptions{Instructions: "Job search tracker for one person. For a standard résumé, use get_application_kit and generate_reviewed_resume. Use select_resume_upload for the employer’s field and track_application for the application record. For named experiment variants or manual drafts use save_tailored_resume with independent review. When you save or read a job, record its company's headquarters with set_company and its locations and requirements with set_job_profile; list_profile_gaps shows what is missing. Never invent facts, never claim a degree, never enter the user's X/Twitter account, and let the user submit applications themselves."})
 	mcp.AddTool(s, &mcp.Tool{Name: "search_jobs", Description: "Search and filter saved jobs. Results are paginated 25 per page."}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpSearch) (*mcp.CallToolResult, map[string]any, error) {
 		v := url.Values{}
 		for k, x := range map[string]string{"q": in.Query, "status": in.Status, "priority": in.Priority, "arrangement": in.Arrangement, "industry": in.Industry, "sort": in.Sort, "direction": in.Direction} {
@@ -241,7 +241,7 @@ func newMCPServer(db *sql.DB) *mcp.Server {
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "update_job", Description: "Update explicitly supplied job details without changing application status. Omitted fields are preserved."}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpUpdateJob) (*mcp.CallToolResult, map[string]any, error) {
 		allowed := map[string]bool{}
-		for _, k := range strings.Fields("company title url location category industry notes priority work_arrangement employment_type seniority city region country location_eligibility skills_required skills_preferred responsibilities benefits compensation_notes experience_required education_requirement fit_notes gaps_questions salary_min salary_max currency salary_period source posting_status posting_date application_deadline contact next_action") {
+		for _, k := range strings.Fields("company title url location category industry notes priority work_arrangement employment_type seniority city region country location_eligibility skills_required skills_preferred responsibilities benefits compensation_notes experience_required education_requirement fit_notes gaps_questions salary_min salary_max currency salary_period source posting_status posting_date application_deadline contact next_action score_total score_role score_qualifications score_location score_pay score_availability score_confidence score_explanation score_as_of score_version") {
 			allowed[k] = true
 		}
 		if in.JobID < 1 || len(in.Fields) == 0 {
@@ -253,11 +253,16 @@ func newMCPServer(db *sql.DB) *mcp.Server {
 			if !allowed[k] {
 				return nil, nil, fmt.Errorf("field %q is not allowed", k)
 			}
-			if k == "salary_min" || k == "salary_max" {
+			maxScores := map[string]float64{"score_total": 100, "score_role": 30, "score_qualifications": 25, "score_location": 20, "score_pay": 15, "score_availability": 10}
+			limit, isScore := maxScores[k]
+			if k == "salary_min" || k == "salary_max" || isScore {
 				if v != nil {
 					f, ok := v.(float64)
 					if !ok || f < 0 || f != float64(int64(f)) {
 						return nil, nil, fmt.Errorf("%s must be a nonnegative integer or null", k)
+					}
+					if isScore && f > limit {
+						return nil, nil, fmt.Errorf("%s must be at most %.0f", k, limit)
 					}
 				}
 			} else if v != nil {
@@ -271,7 +276,7 @@ func newMCPServer(db *sql.DB) *mcp.Server {
 			if k == "url" && !validWebURL(v.(string)) {
 				return nil, nil, fmt.Errorf("url must be a valid HTTP(S) URL")
 			}
-			if (k == "posting_date" || k == "application_deadline") && v != nil && !validDate(strings.TrimSpace(v.(string))) {
+			if (k == "posting_date" || k == "application_deadline" || k == "score_as_of") && v != nil && !validDate(strings.TrimSpace(v.(string))) {
 				return nil, nil, fmt.Errorf("%s must be YYYY-MM-DD", k)
 			}
 			sets = append(sets, k+"=?")
@@ -506,6 +511,7 @@ func newMCPServer(db *sql.DB) *mcp.Server {
 	})
 	addWorkflowTools(s, db)
 	addApplyTools(s, db)
+	addCredentialTools(s, db)
 	addInsightTools(s, db)
 	return s
 }

@@ -164,31 +164,31 @@ var pageFuncs = template.FuncMap{
 		}
 		return m
 	},
-	"fmtDate":        fmtDate,
-	"list":           func(s ...string) []string { return s },
-	"group":          func(legend, name string, c []Choice) ChoiceGroup { return ChoiceGroup{legend, name, c} },
-	"join":           strings.Join,
-	"linkFor":        linkFor,
-	"splitLines":     splitLines,
-	"splitItems":     splitItems,
-	"dateRange":      dateRange,
-	"tenure":         tenure,
-	"sectionNoun":    sectionNoun,
-	"fmtShort":       fmtShort,
-	"icon":           icon,
-	"statusTone":     statusTone,
-	"priorityTone":   priorityTone,
-	"groupTone":      groupTone,
-	"scoreTone":      scoreTone,
-	"scoreWord":      scoreWord,
-	"followTone":     followTone,
-	"groupIcon":      groupIcon,
-	"contactIcon":    contactIcon,
-	"iconSprite":     func() template.HTML { return iconSprite },
-	"webBuild":       func() bool { return webBuild },
-	"showID":         showID,
-	"storageNotices": storageNotices,
-	"relDay":         relDay,
+	"fmtDate":          fmtDate,
+	"list":             func(s ...string) []string { return s },
+	"group":            func(legend, name string, c []Choice) ChoiceGroup { return ChoiceGroup{legend, name, c} },
+	"join":             strings.Join,
+	"linkFor":          linkFor,
+	"achievementLines": achievementLines,
+	"splitItems":       splitItems,
+	"dateRange":        dateRange,
+	"tenure":           tenure,
+	"sectionNoun":      sectionNoun,
+	"fmtShort":         fmtShort,
+	"icon":             icon,
+	"statusTone":       statusTone,
+	"priorityTone":     priorityTone,
+	"groupTone":        groupTone,
+	"scoreTone":        scoreTone,
+	"scoreWord":        scoreWord,
+	"followTone":       followTone,
+	"groupIcon":        groupIcon,
+	"contactIcon":      contactIcon,
+	"iconSprite":       func() template.HTML { return iconSprite },
+	"webBuild":         func() bool { return webBuild },
+	"showID":           showID,
+	"storageNotices":   storageNotices,
+	"relDay":           relDay,
 	"plural": func(n int, one, many string) string {
 		if n == 1 {
 			return one
@@ -197,7 +197,7 @@ var pageFuncs = template.FuncMap{
 	},
 }
 
-var pages = template.Must(template.New("pages").Funcs(pageFuncs).Parse(layoutHTML + jobsHTML + trackerHTML + profileHTML + nextupHTML + metricsHTML + dataHTML + workflowHTML + leadFilterHTML))
+var pages = template.Must(template.New("pages").Funcs(pageFuncs).Parse(layoutHTML + jobsHTML + trackerHTML + profileHTML + nextupHTML + metricsHTML + dataHTML + workflowHTML + leadFilterHTML + studioHTML))
 
 const layoutHTML = `
 {{define "top"}}<!doctype html>

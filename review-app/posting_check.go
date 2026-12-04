@@ -115,49 +115,53 @@ func duplicateForms(ctx context.Context, db *sql.DB) (map[int64][]int64, error) 
 var boardHTTP = &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func inspectPosting(ctx context.Context, client *http.Client, raw string) (string, string) {
+	status, evidence, _ := readBoardPosting(ctx, client, raw)
+	return status, evidence
+}
+
+func readBoardPosting(ctx context.Context, client *http.Client, raw string) (string, string, boardJob) {
 	p := publicBoard(raw)
 	if p.Provider == "" {
-		return "Unverified", "Open the employer posting and record what you see."
+		return "Unverified", "Open the employer posting and record what you see.", boardJob{}
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", p.Endpoint, nil)
 	if err != nil {
-		return "Unverified", "Invalid board address."
+		return "Unverified", "Invalid board address.", boardJob{}
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return "Unverified", p.Provider + " could not be reached."
+		return "Unverified", p.Provider + " could not be reached.", boardJob{}
 	}
 	defer resp.Body.Close()
 	evidence := fmt.Sprintf("%s public board · HTTP %d", p.Provider, resp.StatusCode)
 	if resp.StatusCode == 404 || resp.StatusCode == 410 {
 		if p.Provider != "Ashby" {
-			return "Closed", evidence + " · posting no longer published"
+			return "Closed", evidence + " · posting no longer published", boardJob{}
 		}
 	}
 	if resp.StatusCode != 200 {
-		return "Unverified", evidence
+		return "Unverified", evidence, boardJob{}
 	}
 	var record struct {
-		ID          json.RawMessage
-		Title, Text string
-		Jobs        *[]struct{ JobURL string }
+		boardJob
+		Jobs *[]boardJob
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, 12<<20)).Decode(&record) != nil {
-		return "Unverified", evidence + " · unexpected response"
+		return "Unverified", evidence + " · unexpected response", boardJob{}
 	}
 	if p.Provider == "Ashby" && record.Jobs != nil {
 		for _, job := range *record.Jobs {
 			if other := publicBoard(job.JobURL); other == p {
-				return "Open", evidence
+				return "Open", evidence, job
 			}
 		}
-		return "Unverified", evidence + " · absent from public list; verify the direct link"
+		return "Unverified", evidence + " · absent from public list; verify the direct link", boardJob{}
 	}
-	if strings.EqualFold(strings.Trim(string(record.ID), "\""), p.ID) && (record.Title != "" || record.Text != "") {
-		return "Open", evidence
+	if p.Provider != "Ashby" && strings.EqualFold(strings.Trim(string(record.ID), "\""), p.ID) && (record.Title != "" || record.Text != "") {
+		return "Open", evidence, record.boardJob
 	}
-	return "Unverified", evidence + " · requisition identity unconfirmed"
+	return "Unverified", evidence + " · requisition identity unconfirmed", boardJob{}
 }
 
 func recordPosting(ctx context.Context, db *sql.DB, id int64, result, note string) error {

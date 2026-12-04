@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // The sourced product behavior behind these editorial rules is documented in ATS-RESEARCH.md.
@@ -24,10 +26,11 @@ var (
 	twitterRe     = regexp.MustCompile(`(?i)\b(x\.com|twitter)\b`)
 	figureRe      = regexp.MustCompile(`\$\s?\d[\d,.]*\s?[kKmMbB]?|\d[\d,.]*\s?%|\b\d{1,3}(,\d{3})+\b|\b\d+\.\d+[xX]\b|\b\d+[xX]\b`)
 	emailRe       = regexp.MustCompile(`[^\s@|]+@[^\s@|]+\.[a-zA-Z]{2,}`)
-	phoneRe       = regexp.MustCompile(`\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}`)
+	phoneRe       = regexp.MustCompile(`\+[1-9](?:[ .()-]*[0-9]){6,14}\b|\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}`)
 	pronounRe     = regexp.MustCompile(`(?i)(^|\s)(i|my|me|i'm|i've)\s`)
 	regionRe      = regexp.MustCompile(`(?i)\b(county|metro(politan)?|area|region)\b`)
 	acronymRe     = regexp.MustCompile(`\b[A-Z][A-Z0-9]{1,5}\b`)
+	dutyLead      = regexp.MustCompile(`(?i)^(responsible for|duties included|tasked with|worked on|worked with|participated in|helped with)\b`)
 	spacedColumns = regexp.MustCompile(`\S {3,}\S`)
 	yearOnly      = regexp.MustCompile(`^(19|20)\d{2}$`)
 )
@@ -72,11 +75,17 @@ func roleDates(line string) []string {
 	if i < 0 {
 		return nil
 	}
-	return strings.FieldsFunc(line[i+1:], func(r rune) bool { return r == '–' || r == '-' })
+	parts := resumeDateLine.FindStringSubmatch(strings.TrimSpace(line[i+1:]))
+	if parts == nil {
+		return nil
+	}
+	return parts[1:]
 }
 
 var standardHeadings = map[string]bool{
 	"SUMMARY": true, "PROFESSIONAL SUMMARY": true, "EXPERIENCE": true, "WORK EXPERIENCE": true,
+	"WORK HISTORY": true, "EMPLOYMENT HISTORY": true, "EMPLOYMENT": true,
+	"ADDITIONAL EXPERIENCE": true, "RELATED EXPERIENCE": true, "RELEVANT EXPERIENCE": true,
 	"PROFESSIONAL EXPERIENCE": true, "SKILLS": true, "TECHNICAL SKILLS": true, "PROJECTS": true,
 	"SELECTED PROJECTS": true, "CERTIFICATIONS": true, "AWARDS": true, "VOLUNTEER EXPERIENCE": true,
 	"EDUCATION": true, "EDUCATION AND TRAINING": true, "TEACHING": true, "PUBLICATIONS": true,
@@ -124,12 +133,16 @@ func splitSkills(s string) []string {
 
 // checkResume applies the hard accuracy rules (errors block saving) and the
 // ATS guidance (warnings), and reports which of the job's skills it covers.
-func checkResume(text string, p ProfilePage, required, preferred string) ResumeCheck {
+func checkResume(text string, p ProfilePage, required, preferred string, sourceNotes ...resumeFact) ResumeCheck {
+	return checkResumeForJob(text, p, required, preferred, nil, sourceNotes)
+}
+
+func checkResumeForJob(text string, p ProfilePage, required, preferred string, credentials []string, sourceNotes []resumeFact) ResumeCheck {
 	c := ResumeCheck{Errors: []string{}, Warnings: []string{}, MatchedSkills: []string{}, MissingInProfile: []string{}, MissingNotProfile: []string{}, PreferredMatched: []string{}, PreferredInProfile: []string{}}
 	errf := func(f string, a ...any) { c.Errors = append(c.Errors, fmt.Sprintf(f, a...)) }
 	warnf := func(f string, a ...any) { c.Warnings = append(c.Warnings, fmt.Sprintf(f, a...)) }
 	lines := parseResume(text)
-	c.Evidence = analyzeResume(text, required, preferred, p)
+	c.Evidence = analyzeResume(text, required, preferred, p, credentials...)
 	corpus := profileCorpus(p)
 	c.Words = len(strings.Fields(text))
 
@@ -138,45 +151,56 @@ func checkResume(text string, p ProfilePage, required, preferred string) ResumeC
 		return c
 	}
 	headings := map[string]bool{}
-	header := ""
+	replyFields := map[string]string{}
 	section := ""
 	for _, l := range lines {
 		switch l.Kind {
 		case "name":
-			if n := strings.TrimSpace(p.F["name"]); n != "" && !strings.EqualFold(l.Text, n) {
-				warnf("The first line should be your name exactly as in the profile (%q), so parsers file it as the name.", n)
+			if n := norm.NFC.String(strings.TrimSpace(p.F["name"])); n != "" && !strings.EqualFold(l.Text, n) {
+				warnf("The printed name differs from the current Profile. Check which name you intend to use for this application.")
 			}
-			header += l.Text + "\n"
-		case "headline":
-			header += l.Text + "\n"
 		case "contact":
-			header += l.Text + "\n"
+			for _, span := range replySpans(l.Text) {
+				if replyFields[span.kind] == "" {
+					replyFields[span.kind] = l.Text[span.start:span.end]
+				}
+			}
 			if loc := strings.TrimSpace(strings.Split(l.Text, "|")[0]); regionRe.MatchString(loc) {
-				warnf("The contact line gives a region (%q). Check the location autofilled on the application and use your city and state if appropriate.", loc)
+				warnf("The contact line gives a region. Check the location autofilled on the application and use your city and state if appropriate.")
 			}
 		case "heading":
 			section = l.Text
 			headings[l.Text] = true
+			if workHistoryHeading(l.Text) {
+				headings["EXPERIENCE"] = true
+			}
 			if strings.Contains(l.Text, "EDUCATION") && !educationOnResume(p) {
 				errf("Remove the %s section: your Profile keeps education off the résumé, so it has no education section and lists no degree.", l.Text)
 			} else if !standardHeadings[l.Text] {
 				warnf("%q is not a standard heading; ATS parsers expect SUMMARY, EXPERIENCE, SKILLS or PROJECTS.", l.Text)
 			}
 		case "bullet":
+			if dutyLead.MatchString(l.Text) {
+				warnf("The bullet starting %q describes a duty. Name the specific contribution in plain language and preserve the level of ownership.", clip(l.Text, 65))
+			}
 			if len(l.Text) > 230 {
 				warnf("Shorten the bullet starting %q (%d characters; keep under about 230).", clip(l.Text, 50), len(l.Text))
 			}
 			if pronounRe.MatchString(" " + l.Text + " ") {
 				warnf("Drop first person from the bullet starting %q.", clip(l.Text, 50))
 			}
-		case "role":
-			for _, d := range roleDates(l.Text) {
+		case "role", "roleEmployer", "roleDates":
+			dates := roleDates(l.Text)
+			if l.Kind == "roleDates" {
+				dates = roleDates("Role | " + l.Text)
+			}
+			for _, d := range dates {
 				if yearOnly.MatchString(strings.TrimSpace(d)) {
 					warnf("The role line %q gives a year without a month. Use a consistent date range. Add the month only if your profile supports it.", clip(l.Text, 80))
 					break
 				}
 			}
-			if strings.Contains(section, "EXPERIENCE") && !roleInProfile(l.Text, p) {
+			if l.Kind != "roleDates" && pipelineSection(section) == "EXPERIENCE" && !roleInProfile(l.Text, p) {
 				warnf("The role line %q does not match a company in your profile's experience. Check it is real and spelled as in the profile.", clip(l.Text, 80))
 			}
 		}
@@ -204,11 +228,8 @@ func checkResume(text string, p ProfilePage, required, preferred string) ResumeC
 	if m := twitterRe.FindString(text); m != "" {
 		errf("Remove %q: never list or link your X account.", m)
 	}
-	for _, r := range text {
-		if !encodable(r) && r != '\n' && r != '\r' && r != '\t' {
-			errf("Replace the character %q: it cannot be rendered in the PDF and may confuse parsers. Use plain punctuation.", string(r))
-			break
-		}
+	if r, found := unsupportedResumeRune(text); found {
+		errf("%s.", fontCoverageError(r))
 	}
 	if strings.Contains(text, "\t") || spacedColumns.MatchString(text) {
 		warnf("Tabs or runs of spaces look like a table or columns. Review the exported document in reading order. Complicated layouts can interfere with parsing.")
@@ -219,14 +240,20 @@ func checkResume(text string, p ProfilePage, required, preferred string) ResumeC
 	if !headings["SKILLS"] && !headings["TECHNICAL SKILLS"] {
 		warnf("Add a SKILLS section to help readers locate your technologies.")
 	}
-	if !emailRe.MatchString(header) {
+	if replyFields["email"] == "" {
 		errf("Put your email on the contact line under your name (not only in a footer).")
 	}
-	if !phoneRe.MatchString(header) {
+	if replyFields["phone"] == "" {
 		if strings.TrimSpace(p.F["phone"]) == "" {
 			warnf("No phone number: add one to the Profile (Contact details); most application forms and recruiters expect it on the résumé.")
 		} else {
-			warnf("Add your phone number (%s) to the contact line.", p.F["phone"])
+			warnf("The contact line omits the phone number listed in the Profile.")
+		}
+	}
+	for _, key := range []string{"email", "phone"} {
+		now, printed := profileReply(p, key), replyFields[key]
+		if now != "" && printed != "" && !sameReplyValue(key, now, printed) {
+			warnf("The printed %s differs from the current Profile. Check the intended reply details for this application.", key)
 		}
 	}
 	pages, last := pdfPages(text)
@@ -237,21 +264,30 @@ func checkResume(text string, p ProfilePage, required, preferred string) ResumeC
 	case pages == 2 && last <= 8:
 		warnf("Only %d line(s) spill onto page 2. Trim a bullet or two so it fits on one page.", last)
 	}
-	switch {
-	case c.Words > 850:
-		warnf("%d words is likely over two pages. Cut older or less relevant bullets (aim for 450 to 800).", c.Words)
-	case c.Words < 250:
-		warnf("%d words is thin for a senior role. Add relevant bullets from the profile (aim for 450 to 800).", c.Words)
+	var figureSources strings.Builder
+	figureSources.WriteString(corpus)
+	for _, f := range sourceNotes {
+		figureSources.WriteByte('\n')
+		figureSources.WriteString(strings.ToLower(f.Text))
 	}
+	claims, otherText := percentageClaims(text)
+	sources, otherSources := percentageClaims(figureSources.String())
 	seen := map[string]bool{}
-	for _, f := range figureRe.FindAllString(text, -1) {
+	for _, claim := range claims {
+		key := strings.ToLower(claim.quote)
+		if !seen[key] && !percentageSupported(claim, sources) {
+			warnf("The source notes do not support the figure %q with this unit and qualifier.", claim.quote)
+			seen[key] = true
+		}
+	}
+	for _, f := range figureRe.FindAllString(otherText, -1) {
 		key := strings.ToLower(strings.TrimSpace(f))
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		if !strings.Contains(corpus, key) && !strings.Contains(corpus, strings.ReplaceAll(key, ",", "")) {
-			warnf("The figure %q is not in your profile. Use only figures you can back up and are allowed to share.", f)
+		if !strings.Contains(otherSources, key) && !strings.Contains(otherSources, strings.ReplaceAll(key, ",", "")) {
+			warnf("The figure %q could not be found in the source notes. Use only figures you can back up and are allowed to share.", f)
 		}
 	}
 	for _, r := range c.Evidence.Requirements {

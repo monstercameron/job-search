@@ -160,7 +160,7 @@ func resumeTips(resume string) []string {
 		case "name", "headline", "contact":
 			header += line.Text + " "
 		case "heading":
-			experience = experience || strings.Contains(line.Text, "EXPERIENCE") || line.Text == "EMPLOYMENT HISTORY"
+			experience = experience || pipelineSection(line.Text) == "EXPERIENCE"
 			skills = skills || strings.Contains(line.Text, "SKILLS")
 		}
 	}
@@ -224,7 +224,7 @@ func containsTerm(text, term string) bool {
 }
 
 // termRune is a character that continues a skill name: letters, digits, and
-// the "+" and "#" of C++ and C#.
+// combining marks, and the "+" and "#" of C++ and C#.
 func termRune(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '+' || r == '#'
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || r == '+' || r == '#'
 }

@@ -104,6 +104,30 @@ func TestApplicationKitHasRulesAndNoPrivatePay(t *testing.T) {
 	}
 }
 
+func TestApplicationKitUsesSavedBaseResume(t *testing.T) {
+	cs := setupApplyTest(t)
+	args := map[string]any{"job_id": 7}
+	fallback := func() {
+		t.Helper()
+		kit := callTool(t, cs, "get_application_kit", args)
+		if base, ok := kit["current_base_resume"].(string); !ok || !strings.Contains(base, "Alex Rivera") {
+			t.Fatal("expected the generated résumé when the base is empty")
+		}
+	}
+	if _, err := testDB.Exec("DELETE FROM tracker_settings WHERE key='base_resume'"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { testDB.Exec("DELETE FROM tracker_settings WHERE key='base_resume'") })
+	fallback()
+	const draft = "Alex Rivera\nCustomer platform engineer"
+	callTool(t, cs, "set_base_resume", map[string]any{"job_id": 7, "content": draft})
+	if got := callTool(t, cs, "get_application_kit", args)["current_base_resume"]; got != draft {
+		t.Fatal("application kit should use the saved base verbatim")
+	}
+	callTool(t, cs, "set_base_resume", map[string]any{"job_id": 7, "content": " "})
+	fallback()
+}
+
 func TestSaveTailoredResumeBlocksFalseClaimsThenExports(t *testing.T) {
 	cs := setupApplyTest(t)
 	bad := strings.Replace(goodResume, "SKILLS", "EDUCATION\nB.S. Information Technology, State University\n\nSKILLS", 1) + "x.com/alexrivera\n"
@@ -133,7 +157,7 @@ func TestSaveTailoredResumeBlocksFalseClaimsThenExports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(pdf, []byte("%PDF-1.4")) || !bytes.Contains(pdf, []byte("(Alex Rivera)")) || !bytes.Contains(pdf, []byte("%%EOF")) {
+	if !bytes.HasPrefix(pdf, []byte("%PDF-1.5")) || !bytes.Contains(pdf, []byte("(Alex Rivera)")) || !bytes.Contains(pdf, []byte("%%EOF")) {
 		t.Error("PDF is not a text-based PDF with the name as text")
 	}
 	if filepath.Base(files["pdf"].(string)) != "Alex-Rivera-Resume.pdf" || !strings.Contains(files["pdf"].(string), "7-Acme") {
@@ -156,7 +180,7 @@ func TestSaveTailoredResumeBlocksFalseClaimsThenExports(t *testing.T) {
 	if !found {
 		t.Error("DOCX does not contain the bullet text")
 	}
-	for format, want := range map[string]string{"pdf": "%PDF-1.4", "docx": "PK"} {
+	for format, want := range map[string]string{"pdf": "%PDF-1.5", "docx": "PK"} {
 		w := httptest.NewRecorder()
 		http.DefaultServeMux.ServeHTTP(w, httptest.NewRequest("GET", fmt.Sprintf("/resume-file?id=%v&format=%s", out["document_id"], format), nil))
 		if w.Code != 200 || !strings.HasPrefix(w.Body.String(), want) || !strings.Contains(w.Header().Get("Content-Disposition"), "Alex-Rivera-Resume."+format) {

@@ -46,7 +46,7 @@ const profileHTML = `
 <div class="entry-head"><h3>{{.Title}}</h3>{{with dateRange .Start .End}}<p class="entry-dates">{{.}}{{with tenure $e.Start $e.End}}<span class="tenure">{{.}}</span>{{end}}</p>{{end}}</div>
 {{if or .Org .Place}}<p class="entry-org">{{.Org}}{{if and .Org .Place}}, {{end}}{{.Place}}</p>{{end}}
 {{if not .OnResume}}<p class="off-note">Kept here only. Left out of the résumé text.</p>{{end}}
-{{with splitLines .Bullets}}<ul class="bullets">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{with achievementLines .Bullets}}<ul class="bullets">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 {{template "entryEdit" (dict "experience" .)}}
 </li>{{end}}</ol>{{else}}<p class="empty-inline">No roles yet.</p>{{end}}
 <details class="adder"><summary>{{icon "plus"}}Add a role</summary>{{template "entryForm" (dict "experience" nil)}}</details>
@@ -70,7 +70,7 @@ const profileHTML = `
 {{if .Projects}}<ol class="entries" data-record-list="profile-entries">{{range $e := .Projects}}<li data-record data-name="{{.Title}}" data-date="{{.Start}}" data-facet="{{if .OnResume}}Included{{else}}Excluded{{end}}" data-scope="Projects" data-find="{{.Title}} {{.Org}} {{.Place}} {{.Bullets}}" class="entry{{if not .OnResume}} off{{end}}">
 <h3>{{with safeURL .URL}}<a href="{{.}}" target="_blank" rel="noopener noreferrer">{{$e.Title}}{{icon "external"}}<span class="sr"> (opens in a new tab)</span></a>{{else}}{{.Title}}{{end}}</h3>
 {{if not .OnResume}}<p class="off-note">Kept here only. Left out of the résumé text.</p>{{end}}
-{{with splitLines .Bullets}}<ul class="bullets">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{with achievementLines .Bullets}}<ul class="bullets">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 {{template "entryEdit" (dict "project" .)}}
 </li>{{end}}</ol>{{else}}<p class="empty-inline">No projects yet.</p>{{end}}
 <details class="adder"><summary>{{icon "plus"}}Add a project</summary>{{template "entryForm" (dict "project" nil)}}</details>
@@ -83,7 +83,7 @@ const profileHTML = `
 <div class="entry-head"><h3>{{.Title}}</h3>{{with dateRange .Start .End}}<p class="entry-dates">{{.}}</p>{{end}}</div>
 {{if .Org}}<p class="entry-org">{{.Org}}</p>{{end}}
 {{if not .OnResume}}<p class="off-note">Kept here only. Left out of the résumé text.</p>{{end}}
-{{with splitLines .Bullets}}<ul class="bullets">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{with achievementLines .Bullets}}<ul class="bullets">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 {{template "entryEdit" (dict "education" .)}}
 </li>{{end}}</ol>{{else}}<p class="empty-inline">Nothing listed.</p>{{end}}
 <details class="adder"><summary>{{icon "plus"}}Add education or training</summary>{{template "entryForm" (dict "education" nil)}}</details>

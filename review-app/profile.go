@@ -209,7 +209,7 @@ func profileText(p ProfilePage) string {
 			head += " | " + d
 		}
 		line(head)
-		for _, l := range splitLines(e.Bullets) {
+		for _, l := range achievementLines(e.Bullets) {
 			line("- " + l)
 		}
 	})
@@ -222,7 +222,7 @@ func profileText(p ProfilePage) string {
 			head += " (" + e.URL + ")"
 		}
 		line(head)
-		for _, l := range splitLines(e.Bullets) {
+		for _, l := range achievementLines(e.Bullets) {
 			line("- " + l)
 		}
 	})
@@ -250,7 +250,9 @@ func splitLines(s string) []string {
 	return out
 }
 
-func splitItems(s string) []string {
+func splitItems(s string) []string { return splitOutsideParentheses(s, ",\n·") }
+
+func splitOutsideParentheses(s, separators string) []string {
 	var out []string
 	depth := 0 // commas inside parentheses belong to one item: "runtimes (a, b)"
 	for _, part := range strings.FieldsFunc(s, func(r rune) bool {
@@ -262,7 +264,7 @@ func splitItems(s string) []string {
 				depth--
 			}
 		}
-		return depth == 0 && (r == ',' || r == '\n' || r == '·')
+		return depth == 0 && strings.ContainsRune(separators, r)
 	}) {
 		if part = strings.TrimSpace(part); part != "" {
 			out = append(out, part)

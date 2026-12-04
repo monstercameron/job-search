@@ -217,6 +217,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 .wf-table { overflow-x: auto; }
 .wf-table th, .wf-table td { padding: .5rem .8rem; text-align: left; }
 #history pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.criterion-text { white-space: pre-line; }
 .panel > h2 { font-size: 21px; }
 .panel > h2 + .meta { margin-top: 4px; }
 .panel h3 { font-size: 17px; margin: 24px 0 8px; }

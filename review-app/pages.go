@@ -109,6 +109,7 @@ func showID(key string) string {
 }
 
 func registerTracker(db *sql.DB) {
+	registerPipelinePages(db)
 	http.HandleFunc("/tracker", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" {
 			http.Error(w, "Method not allowed", 405)

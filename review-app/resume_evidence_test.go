@@ -81,3 +81,10 @@ func TestResumeHeadingCaseAndContact(t *testing.T) {
 		t.Fatal(tips)
 	}
 }
+
+func TestSerialAlternativesCountAsOneSkillRequirement(t *testing.T) {
+	report := analyzeResume("Built interfaces with Vue.", "React, Vue, or Angular; C++", "", ProfilePage{})
+	if report.RequiredTotal != 2 || report.RequiredFound != 1 || report.Requirements[0].Status != "exact" {
+		t.Fatalf("incorrect alternatives: %+v", report)
+	}
+}

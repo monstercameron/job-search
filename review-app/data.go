@@ -97,11 +97,19 @@ func exportForDownload(ctx context.Context, db *sql.DB) ([]byte, error) {
 	defer copyDB.Close()
 	var has int
 	copyDB.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='tracker_settings'").Scan(&has)
-	if has == 0 {
-		return data, nil
+	if has != 0 {
+		if _, err = copyDB.ExecContext(ctx, deleteSecrets); err != nil {
+			return nil, err
+		}
 	}
-	if _, err = copyDB.ExecContext(ctx, deleteSecrets); err != nil {
+	var hasCredentials int
+	if err = copyDB.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='generated_credentials'").Scan(&hasCredentials); err != nil {
 		return nil, err
+	}
+	if hasCredentials != 0 {
+		if _, err = copyDB.ExecContext(ctx, "DELETE FROM generated_credentials"); err != nil {
+			return nil, err
+		}
 	}
 	return exportDatabase(ctx, copyDB)
 }
@@ -176,6 +184,9 @@ func importDatabase(ctx context.Context, db *sql.DB, data []byte) (jobs, apps in
 	conn.Close()
 	// A file exported by an older version may still hold a secret.
 	if _, err = db.ExecContext(ctx, deleteSecrets); err != nil {
+		return 0, 0, err
+	}
+	if _, err = db.ExecContext(ctx, "DELETE FROM generated_credentials"); err != nil {
 		return 0, 0, err
 	}
 	db.QueryRowContext(ctx, "SELECT count(*) FROM jobs").Scan(&jobs)

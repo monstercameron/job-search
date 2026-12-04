@@ -41,6 +41,11 @@ const (
 // path keeps this app's bucket apart from the others'.
 var snapshotCache = "job-search-data"
 
+// Reviewed versions and the phone-number metadata are local to the desktop.
+func checkReviewedAutofill(_ string, _ autofillInput) (autofillResult, error) {
+	return autofillResult{}, fmt.Errorf("use the desktop tracker for reviewed résumés")
+}
+
 func main() {
 	webBuild = true
 	scope, err := url.Parse(js.Global().Get("registration").Get("scope").String())
